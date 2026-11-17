@@ -7,7 +7,7 @@ const API_KEY: = "AIzaSyAgMmES7FDnz10lWrYZCUDvTX8ZhjbUGmg"
 const PROJECT_ID: = "roof-groove"
 
 const GOOGLE_CLIENT_ID: = "830392345927-0sm273r42cvbekh6s0n6ceq6g4lufadj.apps.googleusercontent.com"
-const GOOGLE_CLIENT_SECRET: = "PUT_GOOGLE_CLIENT_SECRET_HERE"
+const GOOGLE_CLIENT_SECRET: = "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"
 
 # ---- Google sign in that returns to the game by itself (recommended) --------------------------
 # Google Cloud Console > APIs & Services > Credentials > Create credentials > OAuth client ID
