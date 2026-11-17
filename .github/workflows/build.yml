@@ -11,7 +11,7 @@ permissions:
 
 env:
   GODOT_VERSION: "4.7.2"        # خليه نفس نسخة Godot اللي بتفتح بيها المشروع
-  PROJECT_DIR: "RoofGroove"     # فولدر فيه project.godot. لو رفعت مشروع Godot لوحده على GitHub خليه "."
+  PROJECT_DIR: "RoofGroove_1.1.2_fixed_project/RoofGroove" # المسار داخل المستودع إلى المجلد الذي يحتوي project.godot
   # نسخ أدوات أندرويد - لو Godot اشتكى من نسخة، غيّرها هنا
   ANDROID_PLATFORM: "android-36"
   ANDROID_BUILD_TOOLS: "35.0.1"
@@ -25,10 +25,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: windows, name: Windows, preset: "Windows Desktop", file: RoofGroove.exe }
-          - { id: linux,   name: Linux,   preset: "Linux",           file: RoofGroove.x86_64 }
-          - { id: macos,   name: macOS,   preset: "macOS",           file: RoofGroove.zip }
-          - { id: android, name: Android, preset: "Android",         file: RoofGroove.apk }
+          - { id: windows, name: Windows Release, release_name: RoofGroove-Windows-Release, preset: "Windows Desktop", file: RoofGroove-Windows-Release.exe }
+          - { id: linux,   name: Linux Release,   release_name: RoofGroove-Linux-Release,   preset: "Linux",           file: RoofGroove-Linux-Release.x86_64 }
+          - { id: macos,   name: macOS Release,   release_name: RoofGroove-macOS-Release,   preset: "macOS",           file: RoofGroove-macOS-Release.zip }
+          - { id: android, name: Android Release, release_name: RoofGroove-Android-Release, preset: "Android",         file: RoofGroove-Android-Release.apk }
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -104,22 +104,14 @@ jobs:
       - name: Android - signing
         if: matrix.id == 'android'
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "EXPORT_MODE=--export-release" >> "$GITHUB_ENV"
-            echo "::notice::Android: release build موقّع بالـ keystore بتاعك"
-          else
-            keytool -genkey -v -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey \
-              -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
-            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
-            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "EXPORT_MODE=--export-debug" >> "$GITHUB_ENV"
-            echo "::warning::مفيش ANDROID_KEYSTORE_BASE64 - هيتعمل APK debug (يتثبت على موبايلك بس، مينفعش Google Play)"
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Android Release needs ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, and ANDROID_KEYSTORE_PASSWORD repository secrets."
+            exit 1
           fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Import project
         working-directory: ${{ env.PROJECT_DIR }}
@@ -129,22 +121,23 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           mkdir -p "build/${{ matrix.id }}"
-          MODE="${EXPORT_MODE:---export-release}"
-          godot --headless --path . $MODE "${{ matrix.preset }}" "build/${{ matrix.id }}/${{ matrix.file }}"
+          godot --headless --path . --export-release "${{ matrix.preset }}" "build/${{ matrix.id }}/${{ matrix.file }}"
           ls -la "build/${{ matrix.id }}"
 
       - name: Package
         working-directory: ${{ env.PROJECT_DIR }}/build/${{ matrix.id }}
         run: |
           case "${{ matrix.id }}" in
-            android|macos) cp "${{ matrix.file }}" "../RoofGroove-${{ matrix.id }}-${{ github.ref_name }}${{ matrix.id == 'android' && '.apk' || '.zip' }}" ;;
-            *) chmod +x "${{ matrix.file }}" 2>/dev/null || true; zip -qr "../RoofGroove-${{ matrix.id }}-${{ github.ref_name }}.zip" . ;;
+            android) cp "${{ matrix.file }}" "../${{ matrix.release_name }}-${{ github.ref_name }}.apk" ;;
+            macos) cp "${{ matrix.file }}" "../${{ matrix.release_name }}-${{ github.ref_name }}.zip" ;;
+            windows) cp "${{ matrix.file }}" "../${{ matrix.release_name }}-${{ github.ref_name }}.exe" ;;
+            linux) chmod +x "${{ matrix.file }}"; cp "${{ matrix.file }}" "../${{ matrix.release_name }}-${{ github.ref_name }}.x86_64" ;;
           esac
 
       - uses: actions/upload-artifact@v4
         with:
-          name: RoofGroove-${{ matrix.id }}
-          path: ${{ env.PROJECT_DIR }}/build/RoofGroove-${{ matrix.id }}-*
+          name: ${{ matrix.release_name }}
+          path: ${{ env.PROJECT_DIR }}/build/${{ matrix.release_name }}-*
           if-no-files-found: error
 
   ios:
@@ -191,13 +184,13 @@ jobs:
           mkdir -p build/ios
           godot --headless --path . --export-release "iOS" build/ios/RoofGroove.ipa
           ls -la build/ios
-          cd build/ios && zip -qr "../RoofGroove-ios-xcode-${{ github.ref_name }}.zip" .
+          cd build/ios && zip -qr "../RoofGroove-iOS-Release-${{ github.ref_name }}.zip" .
 
       - uses: actions/upload-artifact@v4
         if: steps.check.outputs.ok == 'true'
         with:
-          name: RoofGroove-ios
-          path: ${{ env.PROJECT_DIR }}/build/RoofGroove-ios-xcode-*.zip
+          name: RoofGroove-iOS-Release
+          path: ${{ env.PROJECT_DIR }}/build/RoofGroove-iOS-Release-*.zip
 
   release:
     name: GitHub Release
