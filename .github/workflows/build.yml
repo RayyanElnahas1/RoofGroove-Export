@@ -113,6 +113,19 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
 
+      - name: Cache Egyptian voice files
+        uses: actions/cache@v4
+        with:
+          path: RoofGroove_1.1.2_fixed_project/RoofGroove/audio/voice/ar
+          key: voice-ar-${{ hashFiles('RoofGroove_1.1.2_fixed_project/RoofGroove/scripts/story_data.gd', 'RoofGroove_1.1.2_fixed_project/tools/gen_arabic_voice.py') }}
+
+      - name: Egyptian Arabic voice (edge-tts) - يولّد ملفات الصوت المصري لو ناقصة
+        run: |
+          pip install --quiet --upgrade edge-tts
+          cd RoofGroove_1.1.2_fixed_project
+          python3 tools/gen_arabic_voice.py --backend edge || echo "::warning::فشل توليد الصوت المصري - اللعبة هتستخدم TTS الجهاز"
+          echo "Arabic voice files: $(ls RoofGroove/audio/voice/ar/*.mp3 2>/dev/null | wc -l)"
+
       - name: Import project
         working-directory: ${{ env.PROJECT_DIR }}
         run: godot --headless --path . --import || true
@@ -172,6 +185,13 @@ jobs:
           cp -r tpl/templates/* "$T/"
           sudo ln -sf ~/godot-app/Godot.app/Contents/MacOS/Godot /usr/local/bin/godot
           godot --version
+
+      - name: Egyptian Arabic voice (edge-tts)
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          pip3 install --quiet --upgrade edge-tts
+          cd RoofGroove_1.1.2_fixed_project
+          python3 tools/gen_arabic_voice.py --backend edge || echo "::warning::voice generation failed"
 
       - name: Export Xcode project
         if: steps.check.outputs.ok == 'true'
