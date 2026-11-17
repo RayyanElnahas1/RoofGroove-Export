@@ -11,7 +11,7 @@ permissions:
 
 env:
   GODOT_VERSION: "4.7.2"        # خليه نفس نسخة Godot اللي بتفتح بيها المشروع
-  PROJECT_DIR: "RoofGroove_1.1.2_fixed_project/RoofGroove" # المسار داخل المستودع إلى المجلد الذي يحتوي project.godot
+  PROJECT_DIR: "RoofGroove" # مجلد المشروع كما هو موجود مباشرة في جذر المستودع
   # نسخ أدوات أندرويد - لو Godot اشتكى من نسخة، غيّرها هنا
   ANDROID_PLATFORM: "android-36"
   ANDROID_BUILD_TOOLS: "35.0.1"
@@ -118,13 +118,12 @@ jobs:
       - name: Cache Egyptian voice files
         uses: actions/cache@v4
         with:
-          path: RoofGroove_1.1.2_fixed_project/RoofGroove/audio/voice/ar
-          key: voice-ar-${{ hashFiles('RoofGroove_1.1.2_fixed_project/RoofGroove/scripts/story_data.gd', 'RoofGroove_1.1.2_fixed_project/tools/gen_arabic_voice.py') }}
+          path: RoofGroove/audio/voice/ar
+          key: voice-ar-${{ hashFiles('RoofGroove/scripts/story_data.gd', 'tools/gen_arabic_voice.py') }}
 
       - name: Egyptian Arabic voice (edge-tts) - يولّد ملفات الصوت المصري لو ناقصة
         run: |
           pip install --quiet --upgrade edge-tts
-          cd RoofGroove_1.1.2_fixed_project
           python3 tools/gen_arabic_voice.py --backend edge || echo "::warning::فشل توليد الصوت المصري - اللعبة هتستخدم TTS الجهاز"
           echo "Arabic voice files: $(ls RoofGroove/audio/voice/ar/*.mp3 2>/dev/null | wc -l)"
 
@@ -196,7 +195,6 @@ jobs:
         if: steps.check.outputs.ok == 'true'
         run: |
           pip3 install --quiet --upgrade edge-tts
-          cd RoofGroove_1.1.2_fixed_project
           python3 tools/gen_arabic_voice.py --backend edge || echo "::warning::voice generation failed"
 
       - name: Export Xcode project
