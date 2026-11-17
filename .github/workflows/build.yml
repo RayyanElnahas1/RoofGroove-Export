@@ -105,13 +105,15 @@ jobs:
         if: matrix.id == 'android'
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
-            echo "::error::Android Release needs ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, and ANDROID_KEYSTORE_PASSWORD repository secrets."
-            exit 1
+            echo "ANDROID_EXPORT_MODE=debug" >> "$GITHUB_ENV"
+            echo "::warning::Android signing secrets are missing; exporting a debug APK for testing."
+          else
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ANDROID_EXPORT_MODE=release" >> "$GITHUB_ENV"
           fi
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Cache Egyptian voice files
         uses: actions/cache@v4
@@ -134,7 +136,11 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           mkdir -p "build/${{ matrix.id }}"
-          godot --headless --path . --export-release "${{ matrix.preset }}" "build/${{ matrix.id }}/${{ matrix.file }}"
+          if [ "${{ matrix.id }}" = "android" ] && [ "$ANDROID_EXPORT_MODE" = "debug" ]; then
+            godot --headless --path . --export-debug "${{ matrix.preset }}" "build/${{ matrix.id }}/${{ matrix.file }}"
+          else
+            godot --headless --path . --export-release "${{ matrix.preset }}" "build/${{ matrix.id }}/${{ matrix.file }}"
+          fi
           ls -la "build/${{ matrix.id }}"
 
       - name: Package
