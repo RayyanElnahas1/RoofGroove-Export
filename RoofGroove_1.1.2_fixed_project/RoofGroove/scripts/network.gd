@@ -1,0 +1,1224 @@
+extends Node
+
+
+
+
+
+
+
+
+
+signal connected_to_server
+signal connection_failed
+signal p2p_status(text: String)
+signal disconnected
+signal room_joined(code: String)
+signal room_failed(reason: String)
+signal peer_joined(id: int, player_name: String)
+signal peer_left(id: int)
+signal game_started(level_path: String)
+signal state_received(id: int, pos: Vector2, anim_name: String, flip: bool)
+signal leaderboard_received(level: String, entries: Array)
+signal time_result(level: String, rank: int, is_best: bool)
+signal skin_received(id: int, skin: String)
+signal world_changed(world_id: String, world_name: String)
+signal mode_changed(mode_name: String)
+signal go_received()
+signal race_done(id: int, place: int, time: float)
+signal shot_received(id: int, pos: Vector2, dir: float)
+signal pvp_updated()
+signal pvp_kill(killer: int, victim: int)
+signal pvp_respawn(id: int, spawn_index: int)
+signal pvp_ended(winner: int)
+signal lobby_requested()
+
+enum Mode{OFFLINE, LAN, ONLINE}
+
+
+const CONNECT_TIMEOUT: = 8.0
+
+
+const LAN_PORT: = 1234
+# no practical player limit (ENet supports up to 4095 peers)
+const MAX_ROOM_PLAYERS: = 4000
+const P2P_PORT: = 24680
+const IP_LOOKUP_URL: = "https://api.ipify.org"
+const CloudScript: = preload("res://scripts/cloud.gd")
+const LEVEL_PATH: = "res://sence/world_generated.tscn"
+const LEVEL_ID: = "hard"
+const CODE_CHARS: = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+const CFG_FILE: = "user://online.cfg"
+const MIN_TIME: = 10.0
+const NAME_MAX: = 12
+const USERNAME_MIN: = 3
+
+
+var mode: Mode = Mode.OFFLINE
+var player_name: = "Player"
+var username_locked: = false
+var uid: = ""
+var last_ip: = ""
+var room_code: = ""
+var room_host_id: = 0
+const MODES: = ["adventure", "race", "pvp"]
+const PVP_TIME: = 180.0
+const PVP_KILL_LIMIT: = 10
+const PVP_DAMAGE: = 20
+const PVP_HP: = 100
+const PVP_SPAWNS: = 6
+const READY_TIMEOUT: = 10.0
+
+var members: Dictionary = {}
+var member_skins: Dictionary = {}
+var room_mode: = "adventure"
+var room_seed: = 0
+var race_results: Array = []
+var pvp_hp: Dictionary = {}
+var pvp_kills: Dictionary = {}
+var pvp_deaths: Dictionary = {}
+var pvp_alive: Dictionary = {}
+var pvp_active: = false
+var pvp_time_limit: = PVP_TIME
+var room_world: = ""
+var room_world_name: = ""
+var local_best: Dictionary = {}
+
+
+var run_time: = 0.0
+var deaths: = 0
+var run_active: = false
+var teleported_run: = false
+var cloud: Node = null
+
+var _join_code: = ""
+var is_p2p_host: = false
+var public_ip: = ""
+var p2p_note: = ""
+var _upnp: UPNP = null
+var _attempt: = 0
+
+
+var checkpoint: = 0
+var checkpoint_seed: = 0
+var best_checkpoint: = 0
+var total_time: = 0.0
+var total_deaths: = 0
+var _save_accum: = 0.0
+
+
+const RANKS: = [
+	{"min": 0, "name": "Rookie", "color": Color(0.7, 0.7, 0.7)}, 
+	{"min": 5, "name": "Bronze", "color": Color(0.8, 0.5, 0.2)}, 
+	{"min": 15, "name": "Silver", "color": Color(0.8, 0.85, 0.9)}, 
+	{"min": 30, "name": "Gold", "color": Color(1.0, 0.85, 0.2)}, 
+	{"min": 60, "name": "Platinum", "color": Color(0.5, 0.9, 0.95)}, 
+	{"min": 100, "name": "Diamond", "color": Color(0.45, 0.7, 1.0)}, 
+	{"min": 200, "name": "Legend", "color": Color(1.0, 0.4, 0.8)}, 
+]
+
+var _connected: = false
+var _pending: Dictionary = {}
+
+
+var _rooms: Dictionary = {}
+var _peer_room: Dictionary = {}
+var _peer_names: Dictionary = {}
+var _peer_skins: Dictionary = {}
+var _peer_pos: Dictionary = {}
+var _last_hit_ms: Dictionary = {}
+
+
+func _ready() -> void :
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected_ok)
+	multiplayer.connection_failed.connect(_on_connect_fail)
+	multiplayer.server_disconnected.connect(_on_server_gone)
+	_load_cfg()
+	cloud = CloudScript.new()
+	cloud.name = "Cloud"
+	add_child(cloud)
+
+
+
+
+
+func in_room() -> bool:
+	return room_code != ""
+
+
+func is_room_host() -> bool:
+	return in_room() and room_host_id == multiplayer.get_unique_id()
+
+
+func set_player_name(n: String) -> void :
+	if username_locked:
+		return
+	player_name = _clean_name(n)
+	save_cfg()
+
+
+
+func register_username(n: String) -> String:
+	if username_locked:
+		return "Username is already set"
+	var name_clean: = n.strip_edges().strip_escapes()
+	if name_clean.length() < USERNAME_MIN:
+		return "Username is too short (min 3 letters)"
+	if name_clean.length() > NAME_MAX:
+		return "Username is too long"
+	var rx: = RegEx.new()
+	rx.compile("^[A-Za-z0-9_\\x{0600}-\\x{06FF}]+$")
+	if rx.search(name_clean) == null:
+		return "Use letters, numbers and _ only"
+	player_name = name_clean
+	username_locked = true
+	save_cfg()
+	return ""
+
+
+
+func adopt_locked_username(n: String) -> void :
+	var name_clean: = n.strip_edges().strip_escapes().left(NAME_MAX)
+	if name_clean == "":
+		return
+	player_name = name_clean
+	username_locked = true
+	save_cfg()
+
+
+func reset_run() -> void :
+	run_time = 0.0
+	deaths = 0
+	run_active = false
+	teleported_run = false
+
+
+func host_lan() -> Error:
+	leave()
+	var peer: = ENetMultiplayerPeer.new()
+	var err: = peer.create_server(LAN_PORT, MAX_ROOM_PLAYERS)
+	if err != OK:
+		return err
+	multiplayer.multiplayer_peer = peer
+	mode = Mode.LAN
+	_connected = true
+	_rooms["LAN"] = _new_room(1, "LAN")
+	_peer_room[1] = "LAN"
+	_peer_names[1] = player_name
+	_peer_skins[1] = Economy.equipped
+	cl_room_joined("LAN", {1: player_name}, 1, false)
+	return OK
+
+
+func join_lan(ip: String) -> Error:
+	leave()
+	_pending = {"type": "join", "code": "LAN"}
+	return _open_client(ip, LAN_PORT, Mode.LAN)
+
+
+func create_online_room() -> Error:
+	leave()
+	var peer: = ENetMultiplayerPeer.new()
+	var err: = peer.create_server(P2P_PORT, MAX_ROOM_PLAYERS)
+	if err != OK:
+		return err
+	multiplayer.multiplayer_peer = peer
+	mode = Mode.ONLINE
+	_connected = true
+	is_p2p_host = true
+	_attempt += 1
+	_p2p_setup.call_deferred(_attempt)
+	return OK
+
+
+func join_online_room(code: String) -> Error:
+	leave()
+	var norm: = normalize_code(code)
+	var target: Dictionary = decode_room_code(norm)
+	if target.is_empty():
+		return ERR_INVALID_PARAMETER
+	_pending = {"type": "join", "code": norm}
+	_join_code = norm
+	var err: = _open_client(str(target["ip"]), int(target["port"]), Mode.ONLINE)
+	if err != OK:
+		return err
+	_attempt += 1
+	var my: = _attempt
+	get_tree().create_timer(CONNECT_TIMEOUT).timeout.connect( func(): _on_attempt_timeout(my))
+	return OK
+
+
+func normalize_code(code: String) -> String:
+	return code.strip_edges().to_upper().replace("-", "").replace(" ", "")
+
+
+func display_code(code: String) -> String:
+	if code.length() == 11:
+		return "%s-%s-%s" % [code.substr(0, 4), code.substr(4, 4), code.substr(8, 3)]
+	return code
+
+
+## Room code = host public IPv4 + port packed into 53 bits (11 chars, base32) + 5-bit checksum.
+func encode_room_code(ip: String, port: int) -> String:
+	var parts: = ip.split(".")
+	if parts.size() != 4:
+		return ""
+	var v: int = 0
+	for p in parts:
+		if not p.is_valid_int():
+			return ""
+		v = (v << 8) | clampi(int(p), 0, 255)
+	v = (v << 16) | (port & 0xFFFF)
+	var n: int = (v << 5) | (v % 31)
+	var out: = ""
+	for k in 11:
+		out += CODE_CHARS[(n >> (5 * (10 - k))) & 31]
+	return out
+
+
+func decode_room_code(code: String) -> Dictionary:
+	if code.length() != 11:
+		return {}
+	var n: int = 0
+	for ch in code:
+		var idx: = CODE_CHARS.find(ch)
+		if idx < 0:
+			return {}
+		n = (n << 5) | idx
+	var v: int = n >> 5
+	if (n & 31) != v % 31:
+		return {}
+	var port: int = v & 0xFFFF
+	var ipv: int = v >> 16
+	if port == 0 or ipv <= 0 or ipv > 0xFFFFFFFF:
+		return {}
+	var ip: = "%d.%d.%d.%d" % [(ipv >> 24) & 255, (ipv >> 16) & 255, (ipv >> 8) & 255, ipv & 255]
+	return {"ip": ip, "port": port}
+
+
+func _is_private_ip(ip: String) -> bool:
+	if ip == "" or ip.contains(":"):
+		return true
+	var p: = ip.split(".")
+	if p.size() != 4:
+		return true
+	var a: = int(p[0])
+	var b: = int(p[1])
+	return a == 10 or a == 127 or a == 0 or (a == 192 and b == 168) or (a == 172 and b >= 16 and b <= 31)\
+	or (a == 100 and b >= 64 and b <= 127) or (a == 169 and b == 254)
+
+
+func _upnp_worker(port: int, result: Dictionary) -> void :
+	var u: = UPNP.new()
+	if u.discover(2000, 2, "InternetGatewayDevice") != UPNP.UPNP_RESULT_SUCCESS:
+		return
+	var gw: = u.get_gateway()
+	if gw == null or not gw.is_valid_gateway():
+		return
+	if u.add_port_mapping(port, port, "RoofGroove", "UDP", 0) != UPNP.UPNP_RESULT_SUCCESS:
+		return
+	result["upnp"] = u
+	result["ext"] = u.query_external_address()
+
+
+func _lookup_public_ip() -> String:
+	var req: = HTTPRequest.new()
+	req.timeout = 6.0
+	add_child(req)
+	if req.request(IP_LOOKUP_URL) != OK:
+		req.queue_free()
+		return ""
+	var res: Array = await req.request_completed
+	req.queue_free()
+	if int(res[0]) != HTTPRequest.RESULT_SUCCESS or int(res[1]) != 200:
+		return ""
+	var txt: = (res[3] as PackedByteArray).get_string_from_utf8().strip_edges()
+	return txt if txt.split(".").size() == 4 else ""
+
+
+## Runs after the local host socket is open: forwards the port (UPnP), finds the address friends
+## must use, builds the room code and opens the lobby. No central server is involved.
+func _p2p_setup(attempt_id: int) -> void :
+	p2p_status.emit("Opening port ...")
+	var result: = {}
+	var tid: = WorkerThreadPool.add_task( func(): _upnp_worker(P2P_PORT, result))
+	while not WorkerThreadPool.is_task_completed(tid):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(tid)
+	if attempt_id != _attempt or not is_p2p_host:
+		if result.has("upnp"):
+			_close_upnp(result["upnp"])
+		return
+	_upnp = result.get("upnp", null)
+	var ext: = str(result.get("ext", ""))
+	p2p_note = ""
+	p2p_status.emit("Finding your address ...")
+	var ip: = ext
+	if _is_private_ip(ip):
+		ip = await _lookup_public_ip()
+		if attempt_id != _attempt or not is_p2p_host:
+			return
+	if ip == "" or _is_private_ip(ip):
+		var lan: = get_lan_ips()
+		if lan.size() > 0:
+			ip = lan[0]
+			p2p_note = "NO_INTERNET_ADDRESS"
+		else:
+			leave()
+			room_failed.emit("Could not find your network address")
+			return
+	elif _upnp == null:
+		p2p_note = "NO_UPNP"
+	elif ext != "" and _is_private_ip(ext):
+		p2p_note = "CGNAT"
+	public_ip = ip
+	var code: = encode_room_code(ip, P2P_PORT)
+	if code == "":
+		leave()
+		room_failed.emit("Could not create the room code")
+		return
+	_rooms[code] = _new_room(1, code)
+	_peer_room[1] = code
+	_peer_names[1] = player_name
+	_peer_skins[1] = Economy.equipped
+	cl_room_joined(code, {1: player_name}, 1, false)
+
+
+func _close_upnp(u: UPNP) -> void :
+	if u == null:
+		return
+	WorkerThreadPool.add_task( func(): u.delete_port_mapping(P2P_PORT, "UDP"))
+
+
+func request_start() -> void :
+	if not is_room_host():
+		return
+	if multiplayer.is_server():
+		_handle_start(1)
+	else:
+		srv_start_game.rpc_id(1)
+
+
+
+func set_room_mode(m: String) -> void :
+	if not is_room_host() or not (m in MODES):
+		return
+	if multiplayer.is_server():
+		_handle_mode(1, m)
+	else:
+		srv_set_mode.rpc_id(1, m)
+
+
+
+func send_ready() -> void :
+	if multiplayer.is_server():
+		_handle_ready(1)
+	elif _connected:
+		srv_ready.rpc_id(1)
+
+
+func send_race_done(t: float) -> void :
+	if multiplayer.is_server():
+		_handle_race_done(1, t)
+	elif _connected:
+		srv_race_done.rpc_id(1, t)
+
+
+func send_shot(pos: Vector2, dir: float) -> void :
+	if multiplayer.is_server():
+		_handle_shot(1, pos, dir)
+	elif _connected:
+		srv_shot.rpc_id(1, pos, dir)
+
+
+func send_hit(victim: int) -> void :
+	if multiplayer.is_server():
+		_handle_hit(1, victim)
+	elif _connected:
+		srv_hit.rpc_id(1, victim)
+
+
+
+func request_rematch() -> void :
+	if not is_room_host():
+		return
+	if multiplayer.is_server():
+		_handle_rematch(1)
+	elif _connected:
+		srv_rematch.rpc_id(1)
+
+
+
+func send_my_skin() -> void :
+	if not in_room():
+		return
+	member_skins[multiplayer.get_unique_id()] = Economy.equipped
+	if multiplayer.is_server():
+		_handle_skin(1, Economy.equipped)
+	elif _connected:
+		srv_set_skin.rpc_id(1, Economy.equipped)
+
+
+
+func set_room_world(world_id: String, world_name: String) -> void :
+	if not is_room_host():
+		return
+	if multiplayer.is_server():
+		_handle_world(1, world_id, world_name)
+	else:
+		srv_set_world.rpc_id(1, world_id, world_name)
+
+
+func _on_my_skin_changed(_id: String) -> void :
+	send_my_skin()
+
+
+func skin_of(id: int) -> String:
+	return str(member_skins.get(id, "classic"))
+
+
+func send_state(pos: Vector2, anim_name: String, flip: bool) -> void :
+	if not in_room():
+		return
+	if multiplayer.is_server():
+		_handle_state(1, pos, anim_name, flip)
+	elif _connected:
+		srv_state.rpc_id(1, pos, anim_name, flip)
+
+
+func request_leaderboard(level: String = LEVEL_ID) -> void :
+	# No central server any more: this is the best times saved on this device.
+	var entries: Array = []
+	if local_best.has(level):
+		entries.append({"name": player_name, "time": float(local_best[level]), "deaths": 0})
+	leaderboard_received.emit.call_deferred(level, entries)
+
+
+func submit_time(level: String, t: float) -> void :
+	if not is_finite(t) or t < MIN_TIME or t > 86400.0:
+		time_result.emit.call_deferred(level, -1, false)
+		return
+	var is_best: = t < float(local_best.get(level, INF))
+	if is_best:
+		local_best[level] = t
+		save_cfg()
+	time_result.emit.call_deferred(level, 0, is_best)
+
+
+func leave() -> void :
+	_pending = {}
+	_join_code = ""
+	_attempt += 1
+	mode = Mode.OFFLINE
+	_connected = false
+	_reset_room()
+	_rooms.clear()
+	_peer_room.clear()
+	_peer_names.clear()
+	_peer_skins.clear()
+	var peer: = multiplayer.multiplayer_peer
+	if peer != null and not (peer is OfflineMultiplayerPeer):
+		peer.close()
+	multiplayer.multiplayer_peer = null
+	if _upnp != null:
+		_close_upnp(_upnp)
+		_upnp = null
+	is_p2p_host = false
+	public_ip = ""
+	p2p_note = ""
+
+
+func get_lan_ips() -> PackedStringArray:
+	var out: = PackedStringArray()
+	for a in IP.get_local_addresses():
+		if a.contains(":"):
+			continue
+		if a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172."):
+			out.append(a)
+	return out
+
+
+func format_time(t: float) -> String:
+	var m: = int(t / 60.0)
+	var s: = t - m * 60.0
+	return "%d:%05.2f" % [m, s]
+
+
+
+func rank_for(cp: int) -> Dictionary:
+	var out: Dictionary = RANKS[0]
+	for r in RANKS:
+		if cp >= int(r["min"]):
+			out = r
+	return out
+
+
+
+
+func resume_checkpoint(world_seed: int) -> int:
+
+
+	if checkpoint > 0 and checkpoint_seed != 0 and checkpoint_seed != world_seed:
+		checkpoint = 0
+	checkpoint_seed = world_seed
+	return checkpoint
+
+
+func reach_checkpoint(idx: int, world_seed: int) -> void :
+	if idx > best_checkpoint:
+		Economy.add_tokens(Economy.TOKENS_PER_CHECKPOINT)
+	checkpoint = idx
+	checkpoint_seed = world_seed
+	best_checkpoint = maxi(best_checkpoint, idx)
+	save_cfg()
+	if cloud != null:
+		cloud.push_now()
+
+
+
+func tick_profile(delta: float) -> void :
+	total_time += delta
+	_save_accum += delta
+	if _save_accum >= 10.0:
+		_save_accum = 0.0
+		save_cfg()
+
+
+func _notification(what: int) -> void :
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if _upnp != null:
+			var u: = _upnp
+			_upnp = null
+			u.delete_port_mapping(P2P_PORT, "UDP")
+		save_cfg()
+	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		save_cfg()
+
+
+func save_cfg() -> void :
+	var cfg: = ConfigFile.new()
+	cfg.set_value("player", "name", player_name)
+	cfg.set_value("player", "name_locked", username_locked)
+	cfg.set_value("player", "uid", uid)
+	cfg.set_value("player", "last_ip", last_ip)
+	cfg.set_value("best", "times", local_best)
+	cfg.set_value("progress", "checkpoint", checkpoint)
+	cfg.set_value("progress", "checkpoint_seed", checkpoint_seed)
+	cfg.set_value("progress", "best_checkpoint", best_checkpoint)
+	cfg.set_value("progress", "total_time", total_time)
+	cfg.set_value("progress", "total_deaths", total_deaths)
+	cfg.save(CFG_FILE)
+
+
+
+
+
+func _load_cfg() -> void :
+	var cfg: = ConfigFile.new()
+	cfg.load(CFG_FILE)
+	player_name = str(cfg.get_value("player", "name", ""))
+	if player_name == "":
+		player_name = "Player%d" % (randi() % 900 + 100)
+	username_locked = bool(cfg.get_value("player", "name_locked", false))
+	uid = str(cfg.get_value("player", "uid", ""))
+	last_ip = str(cfg.get_value("player", "last_ip", ""))
+	local_best = cfg.get_value("best", "times", {})
+	checkpoint = int(cfg.get_value("progress", "checkpoint", 0))
+	checkpoint_seed = int(cfg.get_value("progress", "checkpoint_seed", 0))
+	best_checkpoint = int(cfg.get_value("progress", "best_checkpoint", 0))
+	total_time = float(cfg.get_value("progress", "total_time", 0.0))
+	total_deaths = int(cfg.get_value("progress", "total_deaths", 0))
+	if uid == "":
+		uid = "%08x%08x" % [randi(), randi()]
+		save_cfg()
+
+
+
+func _open_client(address: String, port: int, m: Mode) -> Error:
+	var peer: = ENetMultiplayerPeer.new()
+	var err: = peer.create_client(address, port)
+	if err != OK:
+		_pending = {}
+		return err
+	multiplayer.multiplayer_peer = peer
+	mode = m
+	return OK
+
+
+
+func _on_attempt_timeout(attempt_id: int) -> void :
+	if attempt_id != _attempt or _connected or mode == Mode.OFFLINE:
+		return
+	leave()
+	connection_failed.emit()
+
+
+func _reset_room() -> void :
+	room_code = ""
+	room_host_id = 0
+	members = {}
+	member_skins = {}
+	room_world = ""
+	room_world_name = ""
+	room_mode = "adventure"
+	room_seed = 0
+	_reset_match()
+
+
+func _reset_match() -> void :
+	race_results = []
+	pvp_hp = {}
+	pvp_kills = {}
+	pvp_deaths = {}
+	pvp_alive = {}
+	pvp_active = false
+
+
+func _on_connected_ok() -> void :
+	_connected = true
+	connected_to_server.emit()
+	var p: = _pending
+	_pending = {}
+	match str(p.get("type", "")):
+		"join":
+			srv_join_room.rpc_id(1, p["code"], player_name)
+
+
+func _on_connect_fail() -> void :
+	leave()
+	connection_failed.emit()
+
+
+func _on_server_gone() -> void :
+	if mode == Mode.OFFLINE:
+		return
+	leave()
+	disconnected.emit()
+
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_room_joined(code: String, mem: Dictionary, host_id: int, started: bool) -> void :
+	room_code = code
+	members = mem
+	room_host_id = host_id
+	room_joined.emit(code)
+	if not Economy.skin_changed.is_connected(_on_my_skin_changed):
+		Economy.skin_changed.connect(_on_my_skin_changed)
+	send_my_skin()
+	if started:
+		game_started.emit(LEVEL_PATH)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_room_failed(reason: String) -> void :
+	room_failed.emit(reason)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_peer_joined(id: int, pname: String) -> void :
+	members[id] = pname
+	peer_joined.emit(id, pname)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_peer_left(id: int, new_host: int) -> void :
+	members.erase(id)
+	member_skins.erase(id)
+	room_host_id = new_host
+	peer_left.emit(id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_start_game() -> void :
+	_reset_match()
+	game_started.emit(LEVEL_PATH)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_mode(m: String) -> void :
+	room_mode = m if m in MODES else "adventure"
+	mode_changed.emit(room_mode)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_seed(seed_value: int) -> void :
+	room_seed = seed_value
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_go(pvp_seconds: float) -> void :
+	pvp_active = room_mode == "pvp"
+	pvp_time_limit = pvp_seconds
+	go_received.emit()
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_race_done(id: int, place: int, t: float) -> void :
+	race_results.append({"id": id, "place": place, "time": t})
+	race_done.emit(id, place, t)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_shot(id: int, pos: Vector2, dir: float) -> void :
+	shot_received.emit(id, pos, dir)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_pvp_state(hp: Dictionary, kills: Dictionary, deaths: Dictionary, alive: Dictionary) -> void :
+	pvp_hp = hp
+	pvp_kills = kills
+	pvp_deaths = deaths
+	pvp_alive = alive
+	pvp_updated.emit()
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_pvp_kill(killer: int, victim: int) -> void :
+	pvp_kill.emit(killer, victim)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_pvp_respawn(id: int, spawn_index: int) -> void :
+	pvp_respawn.emit(id, spawn_index)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_pvp_end(winner: int) -> void :
+	pvp_active = false
+	pvp_ended.emit(winner)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_lobby() -> void :
+	_reset_match()
+	lobby_requested.emit()
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_skin(id: int, skin: String) -> void :
+	member_skins[id] = skin
+	skin_received.emit(id, skin)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_world(world_id: String, world_name: String) -> void :
+	room_world = world_id
+	room_world_name = world_name
+	world_changed.emit(world_id, world_name)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func cl_state(id: int, pos: Vector2, anim_name: String, flip: bool) -> void :
+	state_received.emit(id, pos, anim_name, flip)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func srv_join_room(code: String, pname: String) -> void :
+	if multiplayer.is_server():
+		_handle_join(multiplayer.get_remote_sender_id(), code, pname)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func srv_start_game() -> void :
+	if multiplayer.is_server():
+		_handle_start(multiplayer.get_remote_sender_id())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func srv_set_skin(skin: String) -> void :
+	if multiplayer.is_server():
+		_handle_skin(multiplayer.get_remote_sender_id(), skin)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func srv_set_mode(m: String) -> void :
+	if multiplayer.is_server():
+		_handle_mode(multiplayer.get_remote_sender_id(), m)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func srv_ready() -> void :
+	if multiplayer.is_server():
+		_handle_ready(multiplayer.get_remote_sender_id())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func srv_race_done(t: float) -> void :
+	if multiplayer.is_server():
+		_handle_race_done(multiplayer.get_remote_sender_id(), t)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func srv_shot(pos: Vector2, dir: float) -> void :
+	if multiplayer.is_server():
+		_handle_shot(multiplayer.get_remote_sender_id(), pos, dir)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func srv_hit(victim: int) -> void :
+	if multiplayer.is_server():
+		_handle_hit(multiplayer.get_remote_sender_id(), victim)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func srv_rematch() -> void :
+	if multiplayer.is_server():
+		_handle_rematch(multiplayer.get_remote_sender_id())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func srv_set_world(world_id: String, world_name: String) -> void :
+	if multiplayer.is_server():
+		_handle_world(multiplayer.get_remote_sender_id(), world_id, world_name)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func srv_state(pos: Vector2, anim_name: String, flip: bool) -> void :
+	if multiplayer.is_server():
+		_handle_state(multiplayer.get_remote_sender_id(), pos, anim_name, flip)
+
+
+func _to(id: int, method: StringName, args: Array = []) -> void :
+	if id == multiplayer.get_unique_id():
+		callv(method, args)
+	else:
+		callv("rpc_id", [id, method] + args)
+
+
+func _handle_join(id: int, code: String, pname: String) -> void :
+	code = code.strip_edges().to_upper()
+	_handle_leave(id)
+	if not _rooms.has(code):
+		_to(id, &"cl_room_failed", ["Room not found"])
+		return
+	var room: Dictionary = _rooms[code]
+	var mem: Array = room["members"]
+	if mem.size() >= MAX_ROOM_PLAYERS:
+		_to(id, &"cl_room_failed", ["Room is full"])
+		return
+	_peer_names[id] = _unique_name(code, pname)
+	for m in mem:
+		_to(m, &"cl_peer_joined", [id, _peer_names[id]])
+	var existing: Array = mem.duplicate()
+	mem.append(id)
+	_peer_room[id] = code
+
+	_to(id, &"cl_world", [str(room.get("world", "")), str(room.get("world_name", ""))])
+	_to(id, &"cl_mode", [str(room.get("mode", "adventure"))])
+	_to(id, &"cl_seed", [int(room.get("seed", 0))])
+	_to(id, &"cl_room_joined", [code, _member_names(code), room["host"], room["started"]])
+	for m in existing:
+		_to(id, &"cl_skin", [m, str(_peer_skins.get(m, "classic"))])
+
+
+func _new_room(host_id: int, code: String) -> Dictionary:
+	return {"code": code, "members": [host_id], "host": host_id, "started": false, "world": "", "world_name": "", 
+		"mode": "adventure", "seed": 0, "ready": [], "go": false, "race_done": {}, "pvp": {}}
+
+
+func _room_of(id: int) -> Dictionary:
+	var code: String = _peer_room.get(id, "")
+	if code == "" or not _rooms.has(code):
+		return {}
+	return _rooms[code]
+
+
+func _room_code_of(room: Dictionary) -> String:
+	return str(room.get("code", ""))
+
+
+func _handle_mode(id: int, m: String) -> void :
+	var room: = _room_of(id)
+	if room.is_empty() or room["host"] != id or room["started"] or not (m in MODES):
+		return
+	room["mode"] = m
+	for mem in room["members"]:
+		_to(mem, &"cl_mode", [m])
+
+
+
+func _handle_ready(id: int) -> void :
+	var room: = _room_of(id)
+	if room.is_empty() or not room["started"] or room["go"]:
+		return
+	var ready_ids: Array = room["ready"]
+	if not ready_ids.has(id):
+		ready_ids.append(id)
+	var code: = _room_code_of(room)
+	if ready_ids.size() >= (room["members"] as Array).size():
+		_do_go(code)
+	elif ready_ids.size() == 1:
+		get_tree().create_timer(READY_TIMEOUT).timeout.connect(_do_go.bind(code, true))
+
+
+func _do_go(code: String, from_timeout: bool = false) -> void :
+	if not _rooms.has(code):
+		return
+	var room: Dictionary = _rooms[code]
+	if room["go"] or not room["started"]:
+		return
+	room["go"] = true
+	var secs: = 0.0
+	if room["mode"] == "pvp":
+		secs = PVP_TIME
+		var pv: = {"hp": {}, "kills": {}, "deaths": {}, "alive": {}, "over": false}
+		for m in room["members"]:
+			pv["hp"][m] = PVP_HP
+			pv["kills"][m] = 0
+			pv["deaths"][m] = 0
+			pv["alive"][m] = true
+		room["pvp"] = pv
+		get_tree().create_timer(PVP_TIME).timeout.connect(_pvp_time_up.bind(code))
+	for m in room["members"]:
+		_to(m, &"cl_go", [secs])
+	if room["mode"] == "pvp":
+		_pvp_broadcast(code)
+
+
+func _handle_race_done(id: int, t: float) -> void :
+	var room: = _room_of(id)
+	if room.is_empty() or room["mode"] != "race" or not room["go"]:
+		return
+	var done: Dictionary = room["race_done"]
+	if done.has(id) or not is_finite(t) or t < 1.0 or t > 3600.0:
+		return
+	done[id] = t
+	for m in room["members"]:
+		_to(m, &"cl_race_done", [id, done.size(), t])
+
+
+func _handle_shot(id: int, pos: Vector2, dir: float) -> void :
+	var room: = _room_of(id)
+	if room.is_empty() or room["mode"] != "pvp":
+		return
+	var pv: Dictionary = room["pvp"]
+	if pv.is_empty() or pv["over"] or not pv["alive"].get(id, false) or not pos.is_finite():
+		return
+	for m in room["members"]:
+		if m != id:
+			_to(m, &"cl_shot", [id, pos, signf(dir)])
+
+
+func _handle_hit(id: int, victim: int) -> void :
+	var room: = _room_of(id)
+	if room.is_empty() or room["mode"] != "pvp" or id == victim:
+		return
+	var pv: Dictionary = room["pvp"]
+	if pv.is_empty() or pv["over"] or _peer_room.get(victim, "") != _peer_room.get(id, "x"):
+		return
+	if not pv["alive"].get(id, false) or not pv["alive"].get(victim, false):
+		return
+	var now: = Time.get_ticks_msec()
+	if now - int(_last_hit_ms.get(id, 0)) < 150:
+		return
+	_last_hit_ms[id] = now
+	if _peer_pos.has(id) and _peer_pos.has(victim) and (_peer_pos[id] as Vector2).distance_to(_peer_pos[victim]) > 520.0:
+		return
+	pv["hp"][victim] = maxi(0, int(pv["hp"][victim]) - PVP_DAMAGE)
+	var code: = _room_code_of(room)
+	if int(pv["hp"][victim]) <= 0:
+		pv["alive"][victim] = false
+		pv["kills"][id] = int(pv["kills"][id]) + 1
+		pv["deaths"][victim] = int(pv["deaths"][victim]) + 1
+		for m in room["members"]:
+			_to(m, &"cl_pvp_kill", [id, victim])
+		_pvp_broadcast(code)
+		if int(pv["kills"][id]) >= PVP_KILL_LIMIT:
+			_pvp_end(code, id)
+			return
+		get_tree().create_timer(2.5).timeout.connect(_pvp_respawn.bind(code, victim))
+	else:
+		_pvp_broadcast(code)
+
+
+func _pvp_respawn(code: String, victim: int) -> void :
+	if not _rooms.has(code):
+		return
+	var room: Dictionary = _rooms[code]
+	var pv: Dictionary = room["pvp"]
+	if pv.is_empty() or pv["over"] or not (room["members"] as Array).has(victim):
+		return
+	pv["hp"][victim] = PVP_HP
+	pv["alive"][victim] = true
+	for m in room["members"]:
+		_to(m, &"cl_pvp_respawn", [victim, randi() % PVP_SPAWNS])
+	_pvp_broadcast(code)
+
+
+func _pvp_broadcast(code: String) -> void :
+	if not _rooms.has(code):
+		return
+	var room: Dictionary = _rooms[code]
+	var pv: Dictionary = room["pvp"]
+	if pv.is_empty():
+		return
+	for m in room["members"]:
+		_to(m, &"cl_pvp_state", [pv["hp"], pv["kills"], pv["deaths"], pv["alive"]])
+
+
+func _pvp_time_up(code: String) -> void :
+	if not _rooms.has(code):
+		return
+	var pv: Dictionary = _rooms[code]["pvp"]
+	if pv.is_empty() or pv["over"]:
+		return
+	var best: = 0
+	var best_kills: = -1
+	var tie: = false
+	for m in pv["kills"]:
+		var k: = int(pv["kills"][m])
+		if k > best_kills:
+			best_kills = k
+			best = m
+			tie = false
+		elif k == best_kills:
+			tie = true
+	_pvp_end(code, 0 if tie else best)
+
+
+func _pvp_end(code: String, winner: int) -> void :
+	if not _rooms.has(code):
+		return
+	var room: Dictionary = _rooms[code]
+	var pv: Dictionary = room["pvp"]
+	if pv.is_empty() or pv["over"]:
+		return
+	pv["over"] = true
+	_pvp_broadcast(code)
+	for m in room["members"]:
+		_to(m, &"cl_pvp_end", [winner])
+
+
+func _handle_rematch(id: int) -> void :
+	var room: = _room_of(id)
+	if room.is_empty() or room["host"] != id or not room["started"]:
+		return
+	room["started"] = false
+	room["go"] = false
+	room["ready"] = []
+	room["race_done"] = {}
+	room["pvp"] = {}
+	for m in room["members"]:
+		_to(m, &"cl_lobby")
+
+
+func _handle_skin(id: int, skin: String) -> void :
+	var code: String = _peer_room.get(id, "")
+	if code == "" or not _rooms.has(code):
+		return
+	if skin.length() > 24 or not Economy.SKINS.has(skin):
+		skin = "classic"
+	_peer_skins[id] = skin
+	for m in _rooms[code]["members"]:
+		if m != id:
+			_to(m, &"cl_skin", [id, skin])
+
+
+func _handle_world(id: int, world_id: String, world_name: String) -> void :
+	var code: String = _peer_room.get(id, "")
+	if code == "" or not _rooms.has(code):
+		return
+	var room: Dictionary = _rooms[code]
+	if room["host"] != id or room["started"]:
+		return
+	world_id = world_id.strip_edges().left(80)
+	world_name = world_name.strip_edges().strip_escapes().left(40)
+	room["world"] = world_id
+	room["world_name"] = world_name
+	for m in room["members"]:
+		_to(m, &"cl_world", [world_id, world_name])
+
+
+func _handle_leave(id: int) -> void :
+	var code: String = _peer_room.get(id, "")
+	if code == "":
+		return
+	_peer_room.erase(id)
+	if not _rooms.has(code):
+		return
+	var room: Dictionary = _rooms[code]
+	var mem: Array = room["members"]
+	mem.erase(id)
+	if mem.is_empty():
+		_rooms.erase(code)
+		return
+	if room["host"] == id:
+		room["host"] = mem[0]
+	var pv: Dictionary = room.get("pvp", {})
+	if not pv.is_empty():
+		for k in ["hp", "kills", "deaths", "alive"]:
+			(pv[k] as Dictionary).erase(id)
+	for m in mem:
+		_to(m, &"cl_peer_left", [id, room["host"]])
+
+
+func _handle_start(id: int) -> void :
+	var code: String = _peer_room.get(id, "")
+	if code == "" or not _rooms.has(code):
+		return
+	var room: Dictionary = _rooms[code]
+	if room["host"] != id:
+		return
+	room["started"] = true
+	room["seed"] = randi()
+	room["ready"] = []
+	room["go"] = false
+	room["race_done"] = {}
+	room["pvp"] = {}
+	for m in room["members"]:
+		_to(m, &"cl_seed", [int(room["seed"])])
+		_to(m, &"cl_start_game")
+
+
+func _handle_state(id: int, pos: Vector2, anim_name: String, flip: bool) -> void :
+	var code: String = _peer_room.get(id, "")
+	if code == "" or not _rooms.has(code):
+		return
+	if not pos.is_finite() or anim_name.length() > 24:
+		return
+	_peer_pos[id] = pos
+	for m in _rooms[code]["members"]:
+		if m != id:
+			_to(m, &"cl_state", [id, pos, anim_name, flip])
+
+
+func _on_peer_disconnected(id: int) -> void :
+	if not multiplayer.is_server():
+		return
+	_handle_leave(id)
+	_peer_names.erase(id)
+	_peer_skins.erase(id)
+	_peer_pos.erase(id)
+	_last_hit_ms.erase(id)
+
+
+func _member_names(code: String) -> Dictionary:
+	var d: = {}
+	for m in _rooms[code]["members"]:
+		d[m] = _peer_names.get(m, "Player")
+	return d
+
+
+
+func _unique_name(code: String, wanted: String) -> String:
+	var base: = _clean_name(wanted)
+	var taken: Array = []
+	for m in _rooms[code]["members"]:
+		taken.append(_peer_names.get(m, ""))
+	if not (base in taken):
+		return base
+	var n: = 2
+	while true:
+		var cand: = "%s %d" % [base.left(NAME_MAX - 2), n]
+		if not (cand in taken):
+			return cand
+		n += 1
+	return base
+
+
+func _clean_name(s: String) -> String:
+	s = s.strip_edges().strip_escapes().left(NAME_MAX)
+	return s if s != "" else "Player"
+
+
