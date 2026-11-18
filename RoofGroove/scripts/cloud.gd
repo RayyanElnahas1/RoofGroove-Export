@@ -403,10 +403,14 @@ func _login_discord() -> void :
 		login_failed.emit(_error_text(f))
 		return
 	var fd: Dictionary = f["data"]
-	await _firebase_custom_sign_in(str(fd["token"]), "Discord: " + str(fd.get("name", "")))
+	await _firebase_custom_sign_in(
+		str(fd["token"]),
+		"Discord: " + str(fd.get("name", "")),
+		str(fd.get("uid", ""))
+	)
 
 
-func _firebase_custom_sign_in(custom_token: String, label: String) -> void :
+func _firebase_custom_sign_in(custom_token: String, label: String, discord_uid: String) -> void :
 	var r: Dictionary = await _http(HTTPClient.METHOD_POST, 
 		"https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + Cfg.API_KEY, JSON_H, 
 		JSON.stringify({"token": custom_token, "returnSecureToken": true}))
@@ -419,13 +423,12 @@ func _firebase_custom_sign_in(custom_token: String, label: String) -> void :
 		login_failed.emit(msg)
 		return
 	var d: Dictionary = r["data"]
-	var new_uid: String = str(d.get("localId", ""))
 	var new_id_token: String = str(d.get("idToken", ""))
 	var new_refresh_token: String = str(d.get("refreshToken", ""))
-	if new_uid == "" or new_id_token == "" or new_refresh_token == "":
-		login_failed.emit("Firebase returned an incomplete Discord session")
+	if discord_uid == "" or new_id_token == "" or new_refresh_token == "":
+		login_failed.emit("Discord or Firebase returned an incomplete sign-in session")
 		return
-	uid = new_uid
+	uid = discord_uid
 	email = label
 	id_token = new_id_token
 	refresh_token = new_refresh_token
