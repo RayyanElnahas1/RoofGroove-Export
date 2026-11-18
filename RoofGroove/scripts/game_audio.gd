@@ -112,14 +112,10 @@ func _prepare_music(stream: AudioStream) -> AudioStream:
 	if stream is AudioStreamMP3:
 		(stream as AudioStreamMP3).loop = true
 	elif stream is AudioStreamWAV:
-		var wav: = stream as AudioStreamWAV
-		var bytes_per_frame: = 2 if wav.format == AudioStreamWAV.FORMAT_16_BITS else 1
-		if wav.stereo:
-			bytes_per_frame *= 2
-		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		wav.loop_begin = 0
-		@warning_ignore("integer_division")
-		wav.loop_end = wav.data.size() / bytes_per_frame
+		# No engine-side loop for WAV: on Android the native mixer crashed (SIGSEGV in the
+		# AudioTrack thread) right when the music reached its loop point. The "finished"
+		# signal below restarts the track instead.
+		(stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_DISABLED
 	return stream
 
 
