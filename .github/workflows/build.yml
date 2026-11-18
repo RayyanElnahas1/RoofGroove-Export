@@ -11,7 +11,7 @@ permissions:
 
 env:
   GODOT_VERSION: "4.7.2"        # خليه نفس نسخة Godot اللي بتفتح بيها المشروع
-  PROJECT_DIR: "RoofGroove" # المسار داخل المستودع إلى المجلد الذي يحتوي project.godot
+  PROJECT_DIR: "RoofGroove" # مجلد المشروع كما هو موجود مباشرة في جذر المستودع
   # نسخ أدوات أندرويد - لو Godot اشتكى من نسخة، غيّرها هنا
   ANDROID_PLATFORM: "android-36"
   ANDROID_BUILD_TOOLS: "35.0.1"
