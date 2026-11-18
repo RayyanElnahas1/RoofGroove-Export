@@ -419,14 +419,23 @@ func _firebase_custom_sign_in(custom_token: String, label: String) -> void :
 		login_failed.emit(msg)
 		return
 	var d: Dictionary = r["data"]
-	uid = str(d.get("localId", ""))
+	var new_uid: String = str(d.get("localId", ""))
+	var new_id_token: String = str(d.get("idToken", ""))
+	var new_refresh_token: String = str(d.get("refreshToken", ""))
+	if new_uid == "" or new_id_token == "" or new_refresh_token == "":
+		login_failed.emit("Firebase returned an incomplete Discord session")
+		return
+	uid = new_uid
 	email = label
-	id_token = str(d.get("idToken", ""))
-	refresh_token = str(d.get("refreshToken", ""))
+	id_token = new_id_token
+	refresh_token = new_refresh_token
 	token_expiry = Time.get_unix_time_from_system() + float(d.get("expiresIn", 3600))
 	banned = false
 	_save()
 	await _merge_with_cloud()
+	if not is_signed_in():
+		login_failed.emit("Firebase session was lost while syncing the Discord account")
+		return
 	login_succeeded.emit()
 
 
