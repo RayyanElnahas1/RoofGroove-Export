@@ -41,14 +41,14 @@ func _ready() -> void:
 		_uid = Network.cloud.uid
 	_is_self = Network.cloud != null and Network.cloud.is_signed_in() and _uid == Network.cloud.uid
 	root.add_child(UI.label(tr("MY PROFILE" if _is_self else "PLAYER PROFILE"), 28))
-	_status = UI.label("Loading profile...", 13, Color("#ffd666"))
+	_status = UI.label(tr("Loading profile..."), 13, Color("#ffd666"))
 	root.add_child(_status)
 	if _is_self:
 		_profile = await FriendsSystem.refresh_own_profile()
 	else:
 		_profile = await FriendsSystem.fetch_profile(_uid)
 	if _profile.is_empty():
-		_status.text = "Could not load this profile. Sign in and try again."
+		_status.text = tr("Could not load this profile. Sign in and try again.")
 		root.add_child(_back_button())
 		return
 	_status.text = ""
@@ -65,12 +65,12 @@ func _build_profile(root: VBoxContainer) -> void:
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(identity)
 	identity.add_child(UI.label(str(_profile.get("name", "Player")), 22))
-	identity.add_child(UI.label("ID  #%s" % str(_profile.get("player_id", "—")), 14, Color("#c5c8d8")))
+	identity.add_child(UI.label(tr("ID  #%s") % str(_profile.get("player_id", "—")), 14, Color("#c5c8d8")))
 	var badge: String = str(_profile.get("badge", ""))
 	if badge != "":
 		var badge_color: Color = Color("#ffd447") if badge == "VIP" else Color("#48d6c2")
-		identity.add_child(UI.label("♛  " + badge, 19, badge_color))
-	identity.add_child(UI.label("● ONLINE" if bool(_profile.get("online", false)) else "○ OFFLINE", 13, Color("#60e58a") if bool(_profile.get("online", false)) else Color("#999baa")))
+		identity.add_child(UI.label("♛  " + tr(badge), 19, badge_color))
+	identity.add_child(UI.label(tr("● ONLINE") if bool(_profile.get("online", false)) else tr("○ OFFLINE"), 13, Color("#60e58a") if bool(_profile.get("online", false)) else Color("#999baa")))
 	root.add_child(HSeparator.new())
 	root.add_child(UI.label(tr("PLAYER STATISTICS"), 18, Color("#ffd666")))
 	var stats: = GridContainer.new()
@@ -84,7 +84,7 @@ func _build_profile(root: VBoxContainer) -> void:
 	_add_stat(stats, tr("Deaths"), str(_profile.get("deaths", 0)))
 	_add_stat(stats, tr("Member since"), _date_text(int(_profile.get("member_since", 0))))
 	if not _is_self and bool(Network.get_meta("profile_can_add", false)):
-		var add: Button = UI.button("SEND FRIEND REQUEST", 15, 48.0)
+		var add: Button = UI.button(tr("SEND FRIEND REQUEST"), 15, 48.0)
 		add.pressed.connect(_send_request)
 		root.add_child(add)
 	if _is_self:
@@ -184,27 +184,27 @@ func _update_avatar_preview() -> void:
 func _save_profile() -> void:
 	if _letter == null:
 		return
-	_status.text = "Saving..."
+	_status.text = tr("Saving...")
 	var result: Dictionary = await FriendsSystem.save_profile(_letter.get_item_text(_letter.selected), _color_index)
-	_status.text = str(result.get("message", ""))
+	_status.text = tr(str(result.get("message", "")))
 	if result.get("ok", false):
 		_update_avatar_preview()
 
 
 func _send_request() -> void:
-	_status.text = "Sending request..."
+	_status.text = tr("Sending request...")
 	var result: Dictionary = await FriendsSystem.send_friend_request(_profile)
-	_status.text = str(result.get("message", ""))
+	_status.text = tr(str(result.get("message", "")))
 
 
 func _date_text(unix_time: int) -> String:
 	if unix_time <= 0:
-		return "Unknown"
+		return tr("Unknown")
 	var date: Dictionary = Time.get_datetime_dict_from_unix_time(unix_time)
 	return "%04d-%02d-%02d" % [date.year, date.month, date.day]
 
 
 func _back_button() -> Button:
-	var back: Button = UI.button("BACK", 16, 46.0)
+	var back: Button = UI.button(tr("BACK"), 16, 46.0)
 	back.pressed.connect(func(): get_tree().change_scene_to_file("res://sence/friends_menu.tscn") if not _is_self else get_tree().change_scene_to_file("res://sence/account_hub.tscn"))
 	return back

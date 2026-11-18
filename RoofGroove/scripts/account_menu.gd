@@ -186,7 +186,7 @@ func _on_ranking() -> void :
 
 
 func _on_status(t: String) -> void :
-	_status.text = t
+	_status.text = tr(t)
 
 
 func _on_code(code: String, url: String) -> void :
@@ -253,7 +253,7 @@ func _show(panel: Control) -> void :
 
 func _label(t: String, size: int) -> Label:
 	var l: = Label.new()
-	l.text = t
+	l.text = tr(t)
 	l.add_theme_font_override("font", _font)
 	l.add_theme_font_size_override("font_size", size)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -262,7 +262,7 @@ func _label(t: String, size: int) -> Label:
 
 func _btn(t: String, cb: Callable) -> Button:
 	var b: = Button.new()
-	b.text = t
+	b.text = tr(t)
 	b.custom_minimum_size = Vector2(0, 44)
 	b.add_theme_font_override("font", _font)
 	b.add_theme_font_size_override("font_size", 14)

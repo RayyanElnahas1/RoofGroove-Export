@@ -36,7 +36,7 @@ func _ready() -> void:
 	root.custom_minimum_size = Vector2(minf(get_viewport_rect().size.x - 36.0, 760.0), 0)
 	root.add_theme_constant_override("separation", 10)
 	center.add_child(root)
-	root.add_child(UI.label("FRIENDS", 30))
+	root.add_child(UI.label(tr("FRIENDS"), 30))
 	root.add_child(UI.label(tr("Your ID: %s") % FriendsSystem.player_id, 14, Color("#ffd666")))
 	var tab_row: = GridContainer.new()
 	tab_row.columns = 3
@@ -55,10 +55,10 @@ func _ready() -> void:
 	_content = VBoxContainer.new()
 	_content.add_theme_constant_override("separation", 8)
 	root.add_child(_content)
-	root.add_child(UI.button("REFRESH", 14, 42.0))
+	root.add_child(UI.button(tr("REFRESH"), 14, 42.0))
 	var refresh_button: Button = root.get_child(root.get_child_count() - 1)
 	refresh_button.pressed.connect(_refresh)
-	var back: Button = UI.button("BACK", 16, 46.0)
+	var back: Button = UI.button(tr("BACK"), 16, 46.0)
 	back.pressed.connect(func(): get_tree().change_scene_to_file("res://sence/account_hub.tscn"))
 	root.add_child(back)
 	FriendsSystem.friends_updated.connect(_redraw)
@@ -144,7 +144,7 @@ func _draw_requests_tab() -> void:
 	if FriendsSystem.inbox_events.is_empty():
 		_content.add_child(UI.label(tr("No new messages."), 13, Color("#a7a9b8")))
 	else:
-		var clear_inbox: Button = UI.button("CLEAR INBOX", 11, 36.0)
+			var clear_inbox: Button = UI.button(tr("CLEAR INBOX"), 11, 36.0)
 		clear_inbox.pressed.connect(_clear_inbox)
 		_content.add_child(clear_inbox)
 	_content.add_child(HSeparator.new())
@@ -206,7 +206,7 @@ func _render_search_results() -> void:
 		view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		view.pressed.connect(_open_profile.bind(str(person.get("uid", "")), true))
 		row.add_child(view)
-		var add: Button = UI.button("ADD", 12, 42.0)
+			var add: Button = UI.button(tr("ADD"), 12, 42.0)
 		add.pressed.connect(_send_request.bind(person))
 		row.add_child(add)
 	if _search_results.is_empty():
@@ -228,20 +228,20 @@ func _search() -> void:
 	var by_id: bool = _search_kind.selected == 1
 	_search_results = await FriendsSystem.search_players(text, by_id)
 	_busy = false
-	_status.text = "%d result(s)" % _search_results.size()
+		_status.text = "%d %s" % [_search_results.size(), tr("result(s)")]
 	_render_search_results()
 
 
 func _send_request(person: Dictionary) -> void:
-	_status.text = "Sending request..."
+	_status.text = tr("Sending request...")
 	var result: Dictionary = await FriendsSystem.send_friend_request(person)
-	_status.text = str(result.get("message", ""))
+	_status.text = tr(str(result.get("message", "")))
 
 
 func _respond(request_id: String, accept: bool) -> void:
-	_status.text = "Updating request..."
+	_status.text = tr("Updating request...")
 	var result: Dictionary = await FriendsSystem.respond_to_request(request_id, accept)
-	_status.text = str(result.get("message", ""))
+	_status.text = tr(str(result.get("message", "")))
 
 
 func _clear_inbox() -> void:
@@ -262,7 +262,7 @@ func _refresh() -> void:
 	if _busy:
 		return
 	_busy = true
-	_status.text = "Refreshing..."
+	_status.text = tr("Refreshing...")
 	await FriendsSystem.refresh_all()
 	_busy = false
 	_status.text = ""

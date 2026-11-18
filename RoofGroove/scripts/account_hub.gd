@@ -19,14 +19,14 @@ func _ready() -> void :
 	root.add_theme_constant_override("separation", 12)
 	center.add_child(root)
 
-	root.add_child(UI.label("ACCOUNT", 28))
+	root.add_child(UI.label(tr("ACCOUNT"), 28))
 	root.add_child(UI.label(tr("Tokens: %d") % Economy.balance(), 14, Color(1, 0.85, 0.4)))
 
 	_add(root, "ACCOUNT", "res://sence/account_menu.tscn")
-	var profile: Button = UI.button("PROFILE", 20, 60.0)
+	var profile: Button = UI.button(tr("PROFILE"), 20, 60.0)
 	profile.pressed.connect(_open_profile)
 	root.add_child(profile)
-	var rank: = UI.button("RANKING", 20, 60.0)
+	var rank: = UI.button(tr("RANKING"), 20, 60.0)
 	rank.pressed.connect( func():
 		Network.set_meta("open_ranking", true)
 		get_tree().change_scene_to_file("res://sence/account_menu.tscn"))
@@ -34,13 +34,13 @@ func _ready() -> void :
 	_add(root, "SKINS", "res://sence/shop_menu.tscn")
 	_add(root, "FRIENDS", "res://sence/friends_menu.tscn")
 
-	var back: = UI.button("BACK")
+	var back: = UI.button(tr("BACK"))
 	back.pressed.connect(_go_back)
 	root.add_child(back)
 
 
 func _add(root: Control, text: String, scene: String) -> void :
-	var b: = UI.button(text, 20, 60.0)
+	var b: = UI.button(tr(text), 20, 60.0)
 	b.pressed.connect( func(): get_tree().change_scene_to_file(scene))
 	root.add_child(b)
 
