@@ -834,7 +834,7 @@ func register_active_room(room_id: String, invite_code: String, host_ip: String,
 	}
 	var r: Dictionary = await doc_create("active_rooms/" + room_id, fields)
 	if not r["ok"]:
-		return {"ok": false, "message": _error_text(r)}
+		return {"ok": false, "message": "active_rooms create denied (HTTP %d): %s. Publish the room Firestore rules in this Firebase project." % [int(r.get("code", 0)), _error_text(r)]}
 	var alias_fields: = {
 		"room_id": {"stringValue": room_id},
 		"host_uid": {"stringValue": uid},
@@ -843,7 +843,7 @@ func register_active_room(room_id: String, invite_code: String, host_ip: String,
 	var alias_result: Dictionary = await doc_create("room_codes/" + invite_code, alias_fields)
 	if not alias_result["ok"]:
 		await update_active_room(room_id, {"active": {"booleanValue": false}})
-		return {"ok": false, "message": _error_text(alias_result)}
+		return {"ok": false, "message": "room_codes create denied (HTTP %d): %s. Check the room_codes Firestore rule." % [int(alias_result.get("code", 0)), _error_text(alias_result)]}
 	return {"ok": true, "message": ""}
 
 
