@@ -72,7 +72,7 @@ module.exports = async function discordLogin(req, res) {
     const uid = `discord_${user.id}`;
     const name = String(user.global_name || user.username || "Player").slice(0, 30);
     const token = createFirebaseCustomToken(getServiceAccount(), uid);
-    return send(res, 200, { token, name });
+    return send(res, 200, { token, name, uid });
   } catch (error) {
     // Never log OAuth access tokens or the service-account key.
     console.error("Discord sign-in failed:", error.message);

@@ -158,8 +158,11 @@ func _on_join_lan() -> void :
 
 func _on_create_room() -> void :
 	_apply_name()
-	if Network.create_online_room() == OK:
+	var err: = Network.create_online_room()
+	if err == OK:
 		_set_status("Creating room ...")
+	elif err == ERR_UNAUTHORIZED:
+		_set_status("Sign in to your account before hosting an online room")
 	else:
 		_set_status(tr("Could not start host (port %d busy?)") % Network.P2P_PORT)
 
@@ -167,8 +170,8 @@ func _on_create_room() -> void :
 func _on_join_room() -> void :
 	_apply_name()
 	var code: = Network.normalize_code(_code_edit.text)
-	if code.length() != 11:
-		_set_status("Room code is 11 letters and numbers")
+	if not Network._valid_invite_code(code):
+		_set_status(tr("Room code must be 4 to 14 letters or numbers"))
 		return
 	var err: = Network.join_online_room(code)
 	if err == OK:
@@ -203,7 +206,7 @@ func _on_room_joined(_code: String) -> void :
 
 func _on_room_failed(reason: String) -> void :
 	Network.leave()
-	_set_status(reason)
+	_set_status(tr(reason))
 	_show(_main)
 
 
@@ -245,7 +248,7 @@ func _refresh_lobby() -> void :
 		var ips: = Network.get_lan_ips()
 		_lobby_title.text = tr("LAN GAME") + "\n" + (", ".join(ips) if ips.size() > 0 else tr("(no LAN IP found)"))
 	else:
-		_lobby_title.text = tr("ROOM") + "  " + Network.display_code(Network.room_code)
+		_lobby_title.text = tr("ROOM") + "  " + Network.display_code(Network.invite_code)
 		if Network.is_p2p_host and Network.p2p_note != "":
 			_lobby_title.text += "\n" + tr(_p2p_hint(Network.p2p_note))
 	var lines: = PackedStringArray()

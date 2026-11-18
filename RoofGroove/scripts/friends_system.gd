@@ -166,7 +166,7 @@ func send_invite(friend_id: String) -> Dictionary:
 	var fields: = {
 		"from_uid": {"stringValue": c.uid}, 
 		"from_name": {"stringValue": Network.player_name}, 
-		"code": {"stringValue": Network.room_code}, 
+		"code": {"stringValue": Network.invite_code}, 
 	}
 	var r: Dictionary = await c.doc_set("invites/" + str(friend.get("uid", "")), fields)
 	if r["ok"]:

@@ -14,6 +14,8 @@ signal p2p_status(text: String)
 signal disconnected
 signal room_joined(code: String)
 signal room_failed(reason: String)
+signal invite_code_changed(code: String, by_admin: bool)
+signal invite_code_update_failed(reason: String)
 signal peer_joined(id: int, player_name: String)
 signal peer_left(id: int)
 signal game_started(level_path: String)
@@ -59,6 +61,8 @@ var username_locked: = false
 var uid: = ""
 var last_ip: = ""
 var room_code: = ""
+var invite_code: = ""
+var active_room_id: = ""
 var room_host_id: = 0
 const MODES: = ["adventure", "race", "pvp"]
 const PVP_TIME: = 180.0
@@ -126,6 +130,9 @@ var _peer_names: Dictionary = {}
 var _peer_skins: Dictionary = {}
 var _peer_pos: Dictionary = {}
 var _last_hit_ms: Dictionary = {}
+var _room_poll_elapsed: = 0.0
+var _room_heartbeat_elapsed: = 0.0
+var _room_polling: = false
 
 
 func _ready() -> void :
@@ -140,6 +147,56 @@ func _ready() -> void :
 
 
 
+
+
+func _process(delta: float) -> void:
+	if not is_p2p_host or active_room_id == "":
+		return
+	_room_poll_elapsed += delta
+	_room_heartbeat_elapsed += delta
+	if _room_poll_elapsed >= 6.0 and not _room_polling:
+		_room_poll_elapsed = 0.0
+		_poll_active_room.call_deferred(active_room_id)
+	if _room_heartbeat_elapsed >= 30.0:
+		_room_heartbeat_elapsed = 0.0
+		_send_room_heartbeat.call_deferred(active_room_id)
+
+
+func _poll_active_room(room_id: String) -> void:
+	if _room_polling or room_id != active_room_id:
+		return
+	_room_polling = true
+	var r: Dictionary = await cloud.get_active_room(room_id)
+	_room_polling = false
+	if room_id != active_room_id or not r["ok"] or not (r["data"] is Dictionary):
+		return
+	var fields: Dictionary = r["data"].get("fields", {})
+	var new_code: String = normalize_code(str(cloud._fv(fields, "invite_code", "")))
+	if new_code != "" and new_code != invite_code and _valid_invite_code(new_code):
+		var alias_result: Dictionary = await cloud.replace_room_invite(room_id, invite_code, new_code)
+		if not alias_result.get("ok", false):
+			await cloud.update_active_room(room_id, {"invite_code": {"stringValue": invite_code}})
+			invite_code_update_failed.emit("Admin invite code is unavailable; the previous code stays active")
+			return
+		invite_code = new_code
+		# The host app never edits invite_code; a Firestore change therefore came from an admin.
+		var by_admin: = true
+		invite_code_changed.emit(invite_code, by_admin)
+		if _rooms.has(room_code):
+			for member_id in _rooms[room_code]["members"]:
+				_to(member_id, &"cl_invite_code_changed", [invite_code, by_admin])
+
+
+func _send_room_heartbeat(room_id: String) -> void:
+	if room_id == active_room_id and cloud != null:
+		await cloud.update_active_room(room_id, {
+			"last_seen": {"integerValue": str(int(Time.get_unix_time_from_system() * 1000.0))},
+		})
+
+
+func _close_room_record(room_id: String, code: String) -> void:
+	if cloud != null:
+		await cloud.close_active_room(room_id, code)
 
 
 func in_room() -> bool:
@@ -218,6 +275,8 @@ func join_lan(ip: String) -> Error:
 
 func create_online_room() -> Error:
 	leave()
+	if cloud == null or not cloud.is_signed_in():
+		return ERR_UNAUTHORIZED
 	print("[net] create_online_room port=", P2P_PORT)
 	var peer: = ENetMultiplayerPeer.new()
 	var err: = peer.create_server(P2P_PORT, MAX_ROOM_PLAYERS)
@@ -234,19 +293,14 @@ func create_online_room() -> Error:
 
 func join_online_room(code: String) -> Error:
 	leave()
-	print("[net] join_online_room ", code)
 	var norm: = normalize_code(code)
-	var target: Dictionary = decode_room_code(norm)
-	if target.is_empty():
+	if not _valid_invite_code(norm):
 		return ERR_INVALID_PARAMETER
-	_pending = {"type": "join", "code": norm}
-	_join_code = norm
-	var err: = _open_client(str(target["ip"]), int(target["port"]), Mode.ONLINE)
-	if err != OK:
-		return err
 	_attempt += 1
-	var my: = _attempt
-	get_tree().create_timer(CONNECT_TIMEOUT).timeout.connect( func(): _on_attempt_timeout(my))
+	_join_code = norm
+	invite_code = norm
+	p2p_status.emit("Looking up room code ...")
+	_join_online_room_async.call_deferred(norm, _attempt)
 	return OK
 
 
@@ -254,48 +308,62 @@ func normalize_code(code: String) -> String:
 	return code.strip_edges().to_upper().replace("-", "").replace(" ", "")
 
 
+func _valid_invite_code(code: String) -> bool:
+	if code.length() < 4 or code.length() > 14:
+		return false
+	for ch in code:
+		if not "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".contains(ch):
+			return false
+	return true
+
+
 func display_code(code: String) -> String:
-	if code.length() == 11:
-		return "%s-%s-%s" % [code.substr(0, 4), code.substr(4, 4), code.substr(8, 3)]
-	return code
-
-
-## Room code = host public IPv4 + port packed into 53 bits (11 chars, base32) + 5-bit checksum.
-func encode_room_code(ip: String, port: int) -> String:
-	var parts: = ip.split(".")
-	if parts.size() != 4:
-		return ""
-	var v: int = 0
-	for p in parts:
-		if not p.is_valid_int():
-			return ""
-		v = (v << 8) | clampi(int(p), 0, 255)
-	v = (v << 16) | (port & 0xFFFF)
-	var n: int = (v << 5) | (v % 31)
 	var out: = ""
-	for k in 11:
-		out += CODE_CHARS[(n >> (5 * (10 - k))) & 31]
+	for i in code.length():
+		if i > 0 and i % 4 == 0:
+			out += "-"
+		out += code[i]
 	return out
 
 
-func decode_room_code(code: String) -> Dictionary:
-	if code.length() != 11:
-		return {}
-	var n: int = 0
-	for ch in code:
-		var idx: = CODE_CHARS.find(ch)
-		if idx < 0:
-			return {}
-		n = (n << 5) | idx
-	var v: int = n >> 5
-	if (n & 31) != v % 31:
-		return {}
-	var port: int = v & 0xFFFF
-	var ipv: int = v >> 16
-	if port == 0 or ipv <= 0 or ipv > 0xFFFFFFFF:
-		return {}
-	var ip: = "%d.%d.%d.%d" % [(ipv >> 24) & 255, (ipv >> 16) & 255, (ipv >> 8) & 255, ipv & 255]
-	return {"ip": ip, "port": port}
+func _random_invite_code() -> String:
+	var rng: = RandomNumberGenerator.new()
+	rng.randomize()
+	var result: = ""
+	for _i in 10:
+		result += CODE_CHARS[rng.randi_range(0, CODE_CHARS.length() - 1)]
+	return result
+
+
+func _random_room_id() -> String:
+	var rng: = RandomNumberGenerator.new()
+	rng.randomize()
+	return ("room_%08x%08x" % [rng.randi(), rng.randi()]).to_upper()
+
+
+func _join_online_room_async(code: String, attempt_id: int) -> void:
+	var lookup: Dictionary = await cloud.find_active_room(code)
+	if attempt_id != _attempt or mode != Mode.OFFLINE:
+		return
+	if not lookup.get("ok", false):
+		room_failed.emit(str(lookup.get("message", "Could not find an active room with this code")))
+		return
+	var room: Dictionary = lookup["room"]
+	var room_id: String = str(room.get("room_id", ""))
+	var host_ip: String = str(room.get("host_ip", ""))
+	var host_lan_ip: String = str(room.get("host_lan_ip", ""))
+	var host_port: int = int(room.get("host_port", 0))
+	if room_id == "" or host_ip == "" or host_port <= 0:
+		room_failed.emit("The room record is incomplete")
+		return
+	_pending = {"type": "join", "code": room_id}
+	var connect_ip: String = host_lan_ip if _same_lan_subnet(host_lan_ip) else host_ip
+	var err: = _open_client(connect_ip, host_port, Mode.ONLINE)
+	if err != OK:
+		room_failed.emit("Could not connect to the room host")
+		return
+	var my_attempt: int = _attempt
+	get_tree().create_timer(CONNECT_TIMEOUT).timeout.connect(func(): _on_attempt_timeout(my_attempt))
 
 
 func _is_private_ip(ip: String) -> bool:
@@ -375,17 +443,42 @@ func _p2p_setup(attempt_id: int) -> void :
 	elif ext != "" and _is_private_ip(ext):
 		p2p_note = "CGNAT"
 	public_ip = ip
-	var code: = encode_room_code(ip, P2P_PORT)
-	print("[net] room ip=", ip, " note=", p2p_note, " code=", code)
-	if code == "":
+	var room_id: String = _random_room_id()
+	var invite: String = ""
+	var unique_invite: = false
+	for _try in 5:
+		invite = _random_invite_code()
+		var existing: Dictionary = await cloud.find_active_room(invite)
+		if existing.get("ok", false):
+			continue
+		if str(existing.get("message", "")) != "No active room has this invite code":
+			leave()
+			room_failed.emit("Could not check invite code availability: " + str(existing.get("message", "Firebase error")))
+			return
+		unique_invite = true
+		break
+	if not unique_invite:
 		leave()
-		room_failed.emit("Could not create the room code")
+		room_failed.emit("Could not generate a unique invite code")
 		return
-	_rooms[code] = _new_room(1, code)
-	_peer_room[1] = code
+	var lan_ips: PackedStringArray = get_lan_ips()
+	var host_lan_ip: String = str(lan_ips[0]) if not lan_ips.is_empty() else ""
+	var registered: Dictionary = await cloud.register_active_room(room_id, invite, ip, P2P_PORT, host_lan_ip)
+	if not registered.get("ok", false):
+		leave()
+		room_failed.emit("Could not register the room in Firebase: " + str(registered.get("message", "Firebase error")))
+		return
+	active_room_id = room_id
+	room_code = room_id
+	invite_code = invite
+	_room_poll_elapsed = 0.0
+	_room_heartbeat_elapsed = 0.0
+	print("[net] room ip=", ip, " note=", p2p_note, " invite=", invite_code)
+	_rooms[room_id] = _new_room(1, room_id)
+	_peer_room[1] = room_id
 	_peer_names[1] = player_name
 	_peer_skins[1] = Economy.equipped
-	cl_room_joined(code, {1: player_name}, 1, false)
+	cl_room_joined(room_id, {1: player_name}, 1, false)
 
 
 func _close_upnp(u: UPNP) -> void :
@@ -510,6 +603,10 @@ func submit_time(level: String, t: float) -> void :
 
 
 func leave() -> void :
+	var room_id_to_close: String = active_room_id if is_p2p_host else ""
+	var invite_to_close: String = invite_code
+	if room_id_to_close != "":
+		_close_room_record.call_deferred(room_id_to_close, invite_to_close)
 	_pending = {}
 	_join_code = ""
 	_attempt += 1
@@ -658,6 +755,17 @@ func _open_client(address: String, port: int, m: Mode) -> Error:
 	return OK
 
 
+func _same_lan_subnet(host_lan_ip: String) -> bool:
+	var host_parts: PackedStringArray = host_lan_ip.split(".")
+	if host_parts.size() != 4:
+		return false
+	var prefix: String = ".".join(host_parts.slice(0, 3))
+	for local_ip in get_lan_ips():
+		if ".".join(local_ip.split(".").slice(0, 3)) == prefix:
+			return true
+	return false
+
+
 
 func _on_attempt_timeout(attempt_id: int) -> void :
 	if attempt_id != _attempt or _connected or mode == Mode.OFFLINE:
@@ -668,6 +776,8 @@ func _on_attempt_timeout(attempt_id: int) -> void :
 
 func _reset_room() -> void :
 	room_code = ""
+	invite_code = ""
+	active_room_id = ""
 	room_host_id = 0
 	members = {}
 	member_skins = {}
@@ -715,6 +825,10 @@ func _on_server_gone() -> void :
 @rpc("authority", "call_remote", "reliable")
 func cl_room_joined(code: String, mem: Dictionary, host_id: int, started: bool) -> void :
 	room_code = code
+	if mode == Mode.LAN:
+		invite_code = code
+	elif is_p2p_host and invite_code == "":
+		invite_code = code
 	members = mem
 	room_host_id = host_id
 	room_joined.emit(code)
@@ -723,6 +837,12 @@ func cl_room_joined(code: String, mem: Dictionary, host_id: int, started: bool) 
 	send_my_skin()
 	if started:
 		game_started.emit(LEVEL_PATH)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_invite_code_changed(code: String, by_admin: bool) -> void:
+	invite_code = code
+	invite_code_changed.emit(code, by_admin)
 
 
 @rpc("authority", "call_remote", "reliable")

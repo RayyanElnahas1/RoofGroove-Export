@@ -270,7 +270,7 @@ func _update_hud() -> void :
 		Network.checkpoint, Network.best_checkpoint, tr(str(rk["name"])).to_upper(), 
 		Network.format_time(Network.total_time), Network.total_deaths]
 	if Network.in_room():
-		txt += "\n" + tr("%s   PLAYERS %d") % [Network.display_code(Network.room_code), Network.members.size()]
+		txt += "\n" + tr("%s   PLAYERS %d") % [Network.display_code(Network.invite_code), Network.members.size()]
 	if not OS.has_feature("mobile") and not get_window().has_focus():
 		txt += "\n" + tr("WINDOW NOT FOCUSED - CLICK IT TO PLAY")
 	_hud.text = txt

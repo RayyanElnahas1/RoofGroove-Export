@@ -285,7 +285,7 @@ func hud_text() -> String:
 		title, tr("CHECKPOINT"), reached.size(), cps, 
 		tr("TIME"), Network.format_time(Network.run_time), tr("DEATHS"), Network.deaths]
 	if Network.in_room():
-		txt += "\n" + tr("%s   PLAYERS %d") % [Network.display_code(Network.room_code), Network.members.size()]
+		txt += "\n" + tr("%s   PLAYERS %d") % [Network.display_code(Network.invite_code), Network.members.size()]
 	return txt
 
 

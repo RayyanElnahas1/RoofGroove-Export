@@ -403,10 +403,14 @@ func _login_discord() -> void :
 		login_failed.emit(_error_text(f))
 		return
 	var fd: Dictionary = f["data"]
-	await _firebase_custom_sign_in(str(fd["token"]), "Discord: " + str(fd.get("name", "")))
+	await _firebase_custom_sign_in(
+		str(fd["token"]),
+		"Discord: " + str(fd.get("name", "")),
+		str(fd.get("uid", ""))
+	)
 
 
-func _firebase_custom_sign_in(custom_token: String, label: String) -> void :
+func _firebase_custom_sign_in(custom_token: String, label: String, discord_uid: String) -> void :
 	var r: Dictionary = await _http(HTTPClient.METHOD_POST, 
 		"https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + Cfg.API_KEY, JSON_H, 
 		JSON.stringify({"token": custom_token, "returnSecureToken": true}))
@@ -419,14 +423,22 @@ func _firebase_custom_sign_in(custom_token: String, label: String) -> void :
 		login_failed.emit(msg)
 		return
 	var d: Dictionary = r["data"]
-	uid = str(d.get("localId", ""))
+	var new_id_token: String = str(d.get("idToken", ""))
+	var new_refresh_token: String = str(d.get("refreshToken", ""))
+	if discord_uid == "" or new_id_token == "" or new_refresh_token == "":
+		login_failed.emit("Discord or Firebase returned an incomplete sign-in session")
+		return
+	uid = discord_uid
 	email = label
-	id_token = str(d.get("idToken", ""))
-	refresh_token = str(d.get("refreshToken", ""))
+	id_token = new_id_token
+	refresh_token = new_refresh_token
 	token_expiry = Time.get_unix_time_from_system() + float(d.get("expiresIn", 3600))
 	banned = false
 	_save()
 	await _merge_with_cloud()
+	if not is_signed_in():
+		login_failed.emit("Firebase session was lost while syncing the Discord account")
+		return
 	login_succeeded.emit()
 
 
@@ -805,6 +817,109 @@ func doc_delete(path: String) -> Dictionary:
 
 func doc_create(path: String, fields: Dictionary) -> Dictionary:
 	return await _authed(HTTPClient.METHOD_PATCH, _doc_url(path) + "?currentDocument.exists=false", JSON.stringify({"fields": fields}))
+
+
+func register_active_room(room_id: String, invite_code: String, host_ip: String, host_port: int, host_lan_ip: String) -> Dictionary:
+	if not is_signed_in():
+		return {"ok": false, "message": "Sign in before hosting an online room"}
+	var fields: = {
+		"room_id": {"stringValue": room_id},
+		"invite_code": {"stringValue": invite_code},
+		"host_uid": {"stringValue": uid},
+		"host_ip": {"stringValue": host_ip},
+		"host_lan_ip": {"stringValue": host_lan_ip},
+		"host_port": {"integerValue": str(host_port)},
+		"active": {"booleanValue": true},
+		"last_seen": {"integerValue": str(int(Time.get_unix_time_from_system() * 1000.0))},
+	}
+	var r: Dictionary = await doc_create("active_rooms/" + room_id, fields)
+	if not r["ok"]:
+		return {"ok": false, "message": _error_text(r)}
+	var alias_fields: = {
+		"room_id": {"stringValue": room_id},
+		"host_uid": {"stringValue": uid},
+		"active": {"booleanValue": true},
+	}
+	var alias_result: Dictionary = await doc_create("room_codes/" + invite_code, alias_fields)
+	if not alias_result["ok"]:
+		await update_active_room(room_id, {"active": {"booleanValue": false}})
+		return {"ok": false, "message": _error_text(alias_result)}
+	return {"ok": true, "message": ""}
+
+
+func find_active_room(invite_code: String) -> Dictionary:
+	var api_key: String = "?key=" + Cfg.API_KEY
+	var alias_result: Dictionary = await _http(HTTPClient.METHOD_GET,
+		_doc_url("room_codes/" + invite_code) + api_key, [])
+	if not alias_result["ok"] or not (alias_result["data"] is Dictionary):
+		if int(alias_result["code"]) == 403 or int(alias_result["code"]) == 404:
+			return {"ok": false, "message": "No active room has this invite code"}
+		return {"ok": false, "message": _error_text(alias_result)}
+	var alias_fields: Dictionary = alias_result["data"].get("fields", {})
+	if not bool(_fv(alias_fields, "active", false)):
+		return {"ok": false, "message": "No active room has this invite code"}
+	var room_id: String = str(_fv(alias_fields, "room_id", ""))
+	if room_id == "":
+		return {"ok": false, "message": "The room record is incomplete"}
+	var room_result: Dictionary = await _http(HTTPClient.METHOD_GET,
+		_doc_url("active_rooms/" + room_id) + api_key, [])
+	if not room_result["ok"] or not (room_result["data"] is Dictionary):
+		return {"ok": false, "message": "No active room has this invite code"}
+	var fields: Dictionary = room_result["data"].get("fields", {})
+	var last_seen: int = int(_fv(fields, "last_seen", 0))
+	var now_ms: int = int(Time.get_unix_time_from_system() * 1000.0)
+	if not bool(_fv(fields, "active", false)) or now_ms - last_seen > 90000:
+		return {"ok": false, "message": "No active room has this invite code"}
+	return {"ok": true, "room": {
+		"room_id": room_id,
+		"invite_code": invite_code,
+		"host_ip": str(_fv(fields, "host_ip", "")),
+		"host_lan_ip": str(_fv(fields, "host_lan_ip", "")),
+		"host_port": int(_fv(fields, "host_port", 0)),
+	}}
+
+
+func get_active_room(room_id: String) -> Dictionary:
+	return await _authed(HTTPClient.METHOD_GET, _doc_url("active_rooms/" + room_id))
+
+
+func update_active_room(room_id: String, fields: Dictionary) -> Dictionary:
+	return await _patch_firestore_doc("active_rooms/" + room_id, fields)
+
+
+func _patch_firestore_doc(path: String, fields: Dictionary) -> Dictionary:
+	var masks: = PackedStringArray()
+	for key in fields:
+		masks.append("updateMask.fieldPaths=" + str(key).uri_encode())
+	var url: String = _doc_url(path) + "?" + "&".join(masks)
+	return await _authed(HTTPClient.METHOD_PATCH, url, JSON.stringify({"fields": fields}))
+
+
+func replace_room_invite(room_id: String, old_code: String, new_code: String) -> Dictionary:
+	if old_code == new_code:
+		return {"ok": true, "message": ""}
+	var alias_fields: = {
+		"room_id": {"stringValue": room_id},
+		"host_uid": {"stringValue": uid},
+		"active": {"booleanValue": true},
+	}
+	var created: Dictionary = await doc_create("room_codes/" + new_code, alias_fields)
+	if not created["ok"]:
+		return {"ok": false, "message": _error_text(created)}
+	var deleted: Dictionary = await doc_delete("room_codes/" + old_code)
+	if not deleted["ok"]:
+		await doc_delete("room_codes/" + new_code)
+		return {"ok": false, "message": _error_text(deleted)}
+	return {"ok": true, "message": ""}
+
+
+func close_active_room(room_id: String, invite_code: String) -> void:
+	await update_active_room(room_id, {
+		"active": {"booleanValue": false},
+		"last_seen": {"integerValue": str(int(Time.get_unix_time_from_system() * 1000.0))},
+	})
+	if invite_code != "":
+		await doc_delete("room_codes/" + invite_code)
 
 
 func _doc_url(path: String) -> String:

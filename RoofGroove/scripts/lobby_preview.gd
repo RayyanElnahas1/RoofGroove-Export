@@ -53,6 +53,8 @@ func _ready() -> void :
 	Network.game_started.connect(_on_game_started)
 	Network.world_changed.connect( func(_id, _n): _refresh())
 	Network.mode_changed.connect( func(_m): _refresh())
+	Network.invite_code_changed.connect(_on_invite_code_changed)
+	Network.invite_code_update_failed.connect(_on_invite_code_update_failed)
 	Network.disconnected.connect(_leave_to_menu)
 	DayCycle.time_changed.connect( func(_t): _update_sky())
 	_refresh()
@@ -164,7 +166,7 @@ func _build_ui() -> void :
 	right.add_child(_world_btn)
 	_copy_btn = UI.button("COPY CODE", 16, 44.0)
 	_copy_btn.custom_minimum_size.x = 190
-	_copy_btn.pressed.connect( func(): DisplayServer.clipboard_set(Network.display_code(Network.room_code)))
+	_copy_btn.pressed.connect( func(): DisplayServer.clipboard_set(Network.display_code(Network.invite_code)))
 	right.add_child(_copy_btn)
 	_invite_btn = UI.button("INVITE", 16, 44.0)
 	_invite_btn.custom_minimum_size.x = 190
@@ -185,7 +187,7 @@ func _refresh() -> void :
 		var ips: = Network.get_lan_ips()
 		_title.text = "LAN  " + (", ".join(ips) if ips.size() > 0 else "")
 	else:
-		_title.text = tr("ROOM") + "  " + Network.display_code(Network.room_code)
+		_title.text = tr("ROOM") + "  " + Network.display_code(Network.invite_code)
 	_count_label.text = tr("PLAYERS %d") % Network.members.size()
 	var lines: = PackedStringArray()
 	for id in Network.members:
@@ -208,6 +210,21 @@ func _refresh() -> void :
 		_world_label.text = tr("MODE") + ": " + tr("PVP") + " - " + tr("ARENA")
 	else:
 		_world_label.text = tr("MODE") + ": " + tr(Network.room_mode.to_upper()) + "\n" + tr("WORLD") + ": " + (Network.room_world_name if Network.room_world != "" else tr("DEFAULT"))
+
+
+func _on_invite_code_changed(code: String, by_admin: bool) -> void:
+	_refresh()
+	if by_admin:
+		_hint_label.text = tr("Invite code changed by Admin: %s") % Network.display_code(code)
+		_hint_label.visible = true
+		await get_tree().create_timer(5.0).timeout
+		if is_inside_tree():
+			_refresh()
+
+
+func _on_invite_code_update_failed(message: String) -> void:
+	_hint_label.text = tr(message)
+	_hint_label.visible = true
 
 
 
