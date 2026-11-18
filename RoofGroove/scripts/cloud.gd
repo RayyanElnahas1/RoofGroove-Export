@@ -35,6 +35,7 @@ var _logging_in: = false
 var _login_cancel: = false
 var _last_sig: = ""
 var _timer: = 0.0
+var _presence_timer: = 0.0
 var _ban_timer: = 0.0
 var _verifying: = false
 var _ban_dialog: CanvasLayer = null
@@ -65,6 +66,10 @@ func _process(delta: float) -> void :
 		return
 	if not is_signed_in():
 		return
+	_presence_timer += delta
+	if _presence_timer >= 35.0:
+		_presence_timer = 0.0
+		push_presence()
 	_ban_timer += delta
 	if _ban_timer >= BAN_CHECK_EVERY:
 		_ban_timer = 0.0
@@ -159,6 +164,10 @@ func push_now() -> void :
 		"play_time": {"doubleValue": Network.total_time}, 
 		"deaths": {"integerValue": str(Network.total_deaths)}, 
 		"player_id": {"stringValue": FriendsSystem.player_id}, 
+		"search_name": {"stringValue": Network.player_name.strip_edges().to_lower()},
+		"profile_letter": {"stringValue": FriendsSystem.profile_letter},
+		"profile_color": {"integerValue": str(FriendsSystem.profile_color)},
+		"created_at": {"integerValue": str(maxi(1, FriendsSystem.member_since))},
 		"username_locked": {"booleanValue": Network.username_locked}, 
 		"tokens_earned": {"integerValue": str(Economy.earned)}, 
 		"skins_owned": {"arrayValue": {"values": Economy.owned.map( func(id): return {"stringValue": str(id)})}}, 
@@ -204,6 +213,70 @@ func fetch_leaderboard() -> void :
 					"deaths": int(_fv(f, "deaths", 0)), 
 				})
 	leaderboard_ready.emit(r["ok"], entries)
+
+
+func search_players(prefix: String, by_id: bool) -> Dictionary:
+	var field_path: String = "player_id" if by_id else "search_name"
+	var needle: String = prefix.strip_edges() if by_id else prefix.strip_edges().to_lower()
+	if needle == "":
+		return {"ok": true, "documents": []}
+	var query: = {"structuredQuery": {
+		"from": [{"collectionId": "players"}],
+		"where": {"fieldFilter": {
+			"field": {"fieldPath": field_path},
+			"op": "GREATER_THAN_OR_EQUAL",
+			"value": {"stringValue": needle},
+		}},
+		"orderBy": [{"field": {"fieldPath": field_path}, "direction": "ASCENDING"}],
+		"limit": 100,
+	}}
+	var r: Dictionary = await _authed(HTTPClient.METHOD_POST, _doc_url("").trim_suffix("/") + ":runQuery", JSON.stringify(query))
+	var docs: Array = []
+	if r["ok"] and r["data"] is Array:
+		for item in r["data"]:
+			if item is Dictionary and item.has("document"):
+				var doc: Dictionary = item["document"]
+				var fields: Dictionary = doc.get("fields", {})
+				var value: String = str(_fv(fields, field_path, ""))
+				var comparable: String = value if by_id else value.to_lower()
+				if comparable.begins_with(needle):
+					docs.append(doc)
+					if docs.size() >= 20:
+						break
+	return {"ok": r["ok"], "code": int(r.get("code", 0)), "documents": docs}
+
+
+func query_documents(collection: String, field_path: String, op: String, value: Dictionary, limit: int = 50) -> Dictionary:
+	var query: = {"structuredQuery": {
+		"from": [{"collectionId": collection}],
+		"where": {"fieldFilter": {
+			"field": {"fieldPath": field_path},
+			"op": op,
+			"value": value,
+		}},
+		"limit": limit,
+	}}
+	var r: Dictionary = await _authed(HTTPClient.METHOD_POST, _doc_url("").trim_suffix("/") + ":runQuery", JSON.stringify(query))
+	var docs: Array = []
+	if r["ok"] and r["data"] is Array:
+		for item in r["data"]:
+			if item is Dictionary and item.has("document"):
+				docs.append(item["document"])
+	return {"ok": r["ok"], "code": int(r.get("code", 0)), "documents": docs}
+
+
+func update_profile(fields: Dictionary) -> Dictionary:
+	if not is_signed_in():
+		return {"ok": false, "message": "Sign in first"}
+	return await _patch_firestore_doc("players/" + uid, fields)
+
+
+func push_presence() -> void:
+	if not is_signed_in():
+		return
+	await _patch_firestore_doc("players/" + uid, {
+		"last_seen": {"integerValue": str(int(Time.get_unix_time_from_system()))},
+	})
 
 
 
@@ -499,10 +572,14 @@ func _merge_with_cloud() -> void :
 		Network.save_cfg()
 		_merge_economy(f)
 		_merge_story(f)
+		FriendsSystem.apply_cloud_profile(f)
 	elif int(r["code"]) != 404:
 		return
+	else:
+		FriendsSystem.member_since = int(Time.get_unix_time_from_system())
 	await FriendsSystem.register_id(cloud_pid)
 	await push_now()
+	await push_presence()
 
 
 
@@ -778,7 +855,8 @@ func _authed(method: int, url: String, body: String = "") -> Dictionary:
 
 func _http(method: int, url: String, headers: Array, body: String = "") -> Dictionary:
 	var req: = HTTPRequest.new()
-	req.timeout = 15.0
+	# Firestore can take longer on a cold start or on mobile connections.
+	req.timeout = 30.0
 	add_child(req)
 	var err: = req.request(url, PackedStringArray(headers), method, body)
 	if err != OK:

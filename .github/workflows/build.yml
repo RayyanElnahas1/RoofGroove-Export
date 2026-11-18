@@ -131,6 +131,9 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: godot --headless --path . --import || true
 
+      - name: Generate game asset integrity manifest
+        run: python3 tools/gen_integrity_manifest.py --project "${{ env.PROJECT_DIR }}"
+
       - name: Export ${{ matrix.name }}
         working-directory: ${{ env.PROJECT_DIR }}
         run: |

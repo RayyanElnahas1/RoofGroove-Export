@@ -79,4 +79,3 @@ module.exports = async function discordLogin(req, res) {
     return send(res, 500, { error: "server error" });
   }
 };
-

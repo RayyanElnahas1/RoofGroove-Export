@@ -7,6 +7,8 @@ extends Node
 
 
 signal friends_updated
+signal requests_updated
+signal profile_updated
 signal id_ready(player_id: String)
 signal invite_received(from_name: String, code: String)
 
@@ -16,10 +18,25 @@ const MAX_FRIENDS: = 50
 const INVITE_POLL_SECONDS: = 8.0
 const INVITE_MAX_AGE: = 120.0
 const UI: = preload("res://scripts/ui_kit.gd")
+const PROFILE_COLORS: Array[Color] = [
+	Color("#2761c5"), Color("#13a58e"), Color("#8c55d8"), Color("#db7840"),
+	Color("#bf4775"), Color("#5a9d4b"), Color("#c49a2e"), Color("#4e90aa"),
+]
 
 var friends: Dictionary = {}
+var incoming_requests: Array = []
+var outgoing_requests: Array = []
+var inbox_events: Array = []
+var seen_request_events: Array = []
 var player_id: = ""
+var profile_letter: String = "A"
+var profile_color: int = 0
+var member_since: int = 0
+var profile_badge: String = ""
+var _badge_initialized: = false
 var _registering: = false
+var _refreshing_social: = false
+var _request_poll_elapsed: = 0.0
 var pending_join_code: = ""
 var _polling: = false
 var _popup: CanvasLayer = null
@@ -37,6 +54,16 @@ func _ready() -> void :
 	timer.autostart = true
 	timer.timeout.connect(_poll_invites)
 	add_child(timer)
+
+
+func _process(delta: float) -> void:
+	if Network.cloud == null or not Network.cloud.is_signed_in():
+		return
+	_request_poll_elapsed += delta
+	if _request_poll_elapsed >= 25.0:
+		_request_poll_elapsed = 0.0
+		refresh_requests()
+		refresh_all()
 
 
 
@@ -122,8 +149,14 @@ func add_friend(friend_id: String) -> Dictionary:
 func remove_friend(friend_id: String) -> bool:
 	if not friends.has(friend_id):
 		return false
+	var friend_uid: String = str(friends[friend_id].get("uid", ""))
 	friends.erase(friend_id)
 	_save()
+	var c: Node = Network.cloud
+	if c != null and c.is_signed_in() and friend_uid != "":
+		var pair: Array = [c.uid, friend_uid]
+		pair.sort()
+		c.doc_delete("friendships/" + str(pair[0]) + "__" + str(pair[1]))
 	friends_updated.emit()
 	return true
 
@@ -132,19 +165,265 @@ func get_friend_stats(friend_id: String) -> Dictionary:
 	return friends[friend_id].duplicate() if friends.has(friend_id) else {}
 
 
+func fetch_profile(uid: String) -> Dictionary:
+	var c: Node = Network.cloud
+	if c == null or not c.is_signed_in():
+		return {}
+	return await _fetch_stats(c, uid)
+
+
+func refresh_own_profile() -> Dictionary:
+	var c: Node = Network.cloud
+	if c == null or not c.is_signed_in():
+		return {}
+	var result: Dictionary = await c.doc_get("players/" + c.uid)
+	if not result["ok"]:
+		return {}
+	var fields: Dictionary = result["data"].get("fields", {})
+	apply_cloud_profile(fields)
+	return _profile_from_fields(c.uid, fields)
+
+
+func apply_cloud_profile(fields: Dictionary) -> void:
+	profile_letter = str(_field(fields, "profile_letter", profile_letter)).to_upper()
+	if profile_letter.length() != 1 or profile_letter < "A" or profile_letter > "Z":
+		profile_letter = "A"
+	profile_color = clampi(int(_field(fields, "profile_color", profile_color)), 0, 7)
+	var remote_created: int = int(_field(fields, "created_at", member_since))
+	if remote_created > 0:
+		member_since = remote_created
+	elif member_since <= 0:
+		member_since = int(Time.get_unix_time_from_system())
+	var next_badge: String = str(_field(fields, "badge", "")).to_upper()
+	if next_badge not in ["VIP", "DEV"]:
+		next_badge = ""
+	if next_badge != profile_badge and next_badge != "":
+		inbox_events.push_front({"text": "You received the %s badge" % next_badge, "time": int(Time.get_unix_time_from_system())})
+		inbox_events = inbox_events.slice(0, 30)
+	profile_badge = next_badge
+	_badge_initialized = true
+	_save()
+	profile_updated.emit()
+
+
+func save_profile(letter: String, color_index: int) -> Dictionary:
+	letter = letter.strip_edges().to_upper()
+	if letter.length() != 1 or letter < "A" or letter > "Z":
+		return _result(false, "Choose a letter from A to Z")
+	profile_letter = letter
+	profile_color = clampi(color_index, 0, 7)
+	_save()
+	var c: Node = Network.cloud
+	if c == null or not c.is_signed_in():
+		return _result(true, "Saved on this device. Sign in to sync it to your account.")
+	var r: Dictionary = await c.update_profile({
+		"profile_letter": {"stringValue": profile_letter},
+		"profile_color": {"integerValue": str(profile_color)},
+		"search_name": {"stringValue": Network.player_name.strip_edges().to_lower()},
+	})
+	if not r.get("ok", false):
+		return _result(false, "Could not save the profile online")
+	profile_updated.emit()
+	return _result(true, "Profile saved")
+
+
+func search_players(query: String, by_id: bool) -> Array:
+	var c: Node = Network.cloud
+	if c == null or not c.is_signed_in():
+		return []
+	var r: Dictionary = await c.search_players(query, by_id)
+	var out: Array = []
+	if not r.get("ok", false):
+		return out
+	for doc in r.get("documents", []):
+		if not (doc is Dictionary):
+			continue
+		var uid: String = str(doc.get("name", "")).get_file()
+		if uid == "" or uid == c.uid:
+			continue
+		var fields: Dictionary = doc.get("fields", {})
+		var card: Dictionary = _profile_from_fields(uid, fields)
+		if by_id and not str(card.get("player_id", "")).begins_with(query.strip_edges()):
+			continue
+		if not by_id and not str(card.get("name", "")).to_lower().begins_with(query.strip_edges().to_lower()):
+			continue
+		out.append(card)
+	return out
+
+
+func send_friend_request(target: Dictionary) -> Dictionary:
+	var c: Node = Network.cloud
+	if c == null or not c.is_signed_in():
+		return _result(false, "Sign in first")
+	var to_uid: String = str(target.get("uid", ""))
+	if to_uid == "" or to_uid == c.uid:
+		return _result(false, "Invalid player")
+	for f in friends.values():
+		if str(f.get("uid", "")) == to_uid:
+			return _result(false, "Already friends")
+	for request in outgoing_requests:
+		if str(request.get("uid", "")) == to_uid and str(request.get("status", "")) == "pending":
+			return _result(false, "Friend request already sent")
+	for request in incoming_requests:
+		if str(request.get("uid", "")) == to_uid and str(request.get("status", "")) == "pending":
+			return _result(false, "This player already sent you a request; open Requests")
+	var request_id: String = _new_request_id()
+	var fields: = {
+		"from_uid": {"stringValue": c.uid},
+		"to_uid": {"stringValue": to_uid},
+		"from_name": {"stringValue": Network.player_name},
+		"from_player_id": {"stringValue": player_id},
+		"to_name": {"stringValue": str(target.get("name", "Player"))},
+		"to_player_id": {"stringValue": str(target.get("player_id", ""))},
+		"status": {"stringValue": "pending"},
+		"created_at": {"integerValue": str(int(Time.get_unix_time_from_system()))},
+	}
+	var r: Dictionary = await c.doc_create("friend_requests/" + request_id, fields)
+	if not r["ok"]:
+		return _result(false, "Could not send request (%d)" % int(r.get("code", 0)))
+	await refresh_requests()
+	return _result(true, "Friend request sent")
+
+
+func refresh_requests() -> void:
+	var c: Node = Network.cloud
+	if c == null or not c.is_signed_in():
+		return
+	var incoming: Dictionary = await c.query_documents("friend_requests", "to_uid", "EQUAL", {"stringValue": c.uid}, 100)
+	var outgoing: Dictionary = await c.query_documents("friend_requests", "from_uid", "EQUAL", {"stringValue": c.uid}, 100)
+	if incoming.get("ok", false):
+		incoming_requests = _parse_requests(incoming.get("documents", []), true)
+	if outgoing.get("ok", false):
+		var previous: Dictionary = {}
+		for item in outgoing_requests:
+			previous[str(item.get("id", ""))] = str(item.get("status", ""))
+		outgoing_requests = _parse_requests(outgoing.get("documents", []), false)
+		for item in outgoing_requests:
+			var rid: String = str(item.get("id", ""))
+			if str(item.get("status", "")) == "accepted" and previous.get(rid, "") != "accepted" and not seen_request_events.has(rid):
+				inbox_events.push_front({"text": "%s accepted your friend request" % item.get("name", "Player"), "time": int(Time.get_unix_time_from_system())})
+				seen_request_events.append(rid)
+		inbox_events = inbox_events.slice(0, 30)
+		seen_request_events = seen_request_events.slice(-100)
+		_save()
+	requests_updated.emit()
+
+
+func respond_to_request(request_id: String, accept: bool) -> Dictionary:
+	var c: Node = Network.cloud
+	if c == null or not c.is_signed_in():
+		return _result(false, "Sign in first")
+	var result: Dictionary = await c.doc_get("friend_requests/" + request_id)
+	if not result["ok"]:
+		return _result(false, "Request is no longer available")
+	var fields: Dictionary = result["data"].get("fields", {})
+	if str(_field(fields, "to_uid", "")) != c.uid or str(_field(fields, "status", "")) != "pending":
+		return _result(false, "This request cannot be changed")
+	var next_status: String = "accepted" if accept else "rejected"
+	var updated: Dictionary = await c._patch_firestore_doc("friend_requests/" + request_id, {"status": {"stringValue": next_status}})
+	if not updated.get("ok", false):
+		return _result(false, "Could not update request")
+	if accept:
+		var from_uid: String = str(_field(fields, "from_uid", ""))
+		var members: Array = [from_uid, c.uid]
+		members.sort()
+		var pair_id: String = str(members[0]) + "__" + str(members[1])
+		var friendship: Dictionary = await c.doc_create("friendships/" + pair_id, {
+			"members": {"arrayValue": {"values": [{"stringValue": from_uid}, {"stringValue": c.uid}]}},
+			"request_id": {"stringValue": request_id},
+			"created_at": {"integerValue": str(int(Time.get_unix_time_from_system()))},
+		})
+		if not friendship.get("ok", false) and int(friendship.get("code", 0)) not in [400, 409]:
+			return _result(false, "Request accepted, but friend list did not sync")
+		inbox_events.push_front({"text": "You are now friends with %s" % _field(fields, "from_name", "Player"), "time": int(Time.get_unix_time_from_system())})
+	await refresh_requests()
+	await refresh_all()
+	return _result(true, "Request accepted" if accept else "Request declined")
+
+
+func _parse_requests(docs: Array, incoming: bool) -> Array:
+	var out: Array = []
+	for doc in docs:
+		if not (doc is Dictionary):
+			continue
+		var f: Dictionary = doc.get("fields", {})
+		out.append({
+			"id": str(doc.get("name", "")).get_file(),
+			"uid": str(_field(f, "from_uid" if incoming else "to_uid", "")),
+			"name": str(_field(f, "from_name" if incoming else "to_name", "Player")),
+			"player_id": str(_field(f, "from_player_id" if incoming else "to_player_id", "")),
+			"status": str(_field(f, "status", "pending")),
+		})
+	return out
+
+
+func _profile_from_fields(uid: String, f: Dictionary) -> Dictionary:
+	var last_seen: int = int(_field(f, "last_seen", 0))
+	var badge: String = str(_field(f, "badge", "")).to_upper()
+	if badge not in ["VIP", "DEV"]:
+		badge = ""
+	return {
+		"uid": uid,
+		"name": str(_field(f, "name", "Player")),
+		"player_id": str(_field(f, "player_id", "")),
+		"checkpoints": int(_field(f, "best_checkpoint", 0)),
+		"checkpoint": int(_field(f, "checkpoint", 0)),
+		"best_time": float(_field(f, "play_time", 0.0)),
+		"deaths": int(_field(f, "deaths", 0)),
+		"member_since": int(_field(f, "created_at", 0)),
+		"last_seen": last_seen,
+		"online": last_seen > 0 and int(Time.get_unix_time_from_system()) - last_seen <= 110,
+		"badge": badge,
+		"letter": str(_field(f, "profile_letter", "A")),
+		"color": clampi(int(_field(f, "profile_color", 0)), 0, 7),
+	}
+
+
+func _field(fields: Dictionary, key: String, default: Variant = "") -> Variant:
+	var value: Variant = fields.get(key, {})
+	if not (value is Dictionary):
+		return default
+	for type_key in ["stringValue", "integerValue", "doubleValue", "booleanValue"]:
+		if value.has(type_key):
+			return value[type_key]
+	return default
+
+
+func _new_request_id() -> String:
+	return "r_%08x%08x" % [randi(), randi()]
+
+
 
 func refresh_all() -> void :
 	var c: Node = Network.cloud
-	if c == null or not c.is_signed_in() or friends.is_empty():
+	if c == null or not c.is_signed_in() or _refreshing_social:
 		return
-	for fid in friends.keys():
-		if not friends.has(fid):
-			continue
-		var stats: Dictionary = await _fetch_stats(c, str(friends[fid].get("uid", "")))
-		if friends.has(fid):
-			friends[fid]["name"] = stats["name"]
-			friends[fid]["checkpoints"] = stats["checkpoints"]
-			friends[fid]["best_time"] = stats["best_time"]
+	_refreshing_social = true
+	var query: Dictionary = await c.query_documents("friendships", "members", "ARRAY_CONTAINS", {"stringValue": c.uid}, 100)
+	if query.get("ok", false):
+		var updated: Dictionary = {}
+		for doc in query.get("documents", []):
+			var members: Array = c._str_array(doc.get("fields", {}), "members")
+			var other_uid: String = ""
+			for member in members:
+				if str(member) != c.uid:
+					other_uid = str(member)
+			if other_uid == "":
+				continue
+			var stats: Dictionary = await _fetch_stats(c, other_uid)
+			var key: String = str(stats.get("player_id", other_uid))
+			updated[key] = stats
+		# Keep older locally stored friends while their account migrates to requests.
+		for fid in friends:
+			var old: Dictionary = friends[fid]
+			if not updated.has(str(fid)) and not updated.has(str(old.get("uid", ""))):
+				updated[str(fid)] = old
+		friends = updated
+	else:
+		for fid in friends.keys():
+			var stats: Dictionary = await _fetch_stats(c, str(friends[fid].get("uid", "")))
+			friends[fid] = stats
+	_refreshing_social = false
 	_save()
 	friends_updated.emit()
 
@@ -200,7 +479,7 @@ func _poll_invites() -> void :
 			if str(friends[fid].get("uid", "")) == from_uid:
 				from_friend = true
 				from_name = str(friends[fid].get("name", from_name))
-		if from_friend and code.length() == 4 and age <= INVITE_MAX_AGE and not Network.in_room():
+		if from_friend and Network._valid_invite_code(code) and age <= INVITE_MAX_AGE and not Network.in_room():
 			invite_received.emit(from_name, code)
 			_show_invite_popup(from_name, code)
 	_polling = false
@@ -258,15 +537,12 @@ func _close_popup() -> void :
 
 
 func _fetch_stats(c: Node, uid: String) -> Dictionary:
-	var out: = {"name": "Player", "checkpoints": 0, "best_time": 0.0}
+	var out: = {"name": "Player", "uid": uid, "player_id": "", "checkpoints": 0, "best_time": 0.0, "online": false, "badge": ""}
 	if uid == "":
 		return out
 	var r: Dictionary = await c.doc_get("players/" + uid)
 	if r["ok"] and r["data"] is Dictionary:
-		var f: Dictionary = r["data"].get("fields", {})
-		out["name"] = str(c._fv(f, "name", "Player"))
-		out["checkpoints"] = int(c._fv(f, "best_checkpoint", 0))
-		out["best_time"] = float(c._fv(f, "play_time", 0.0))
+		out = _profile_from_fields(uid, r["data"].get("fields", {}))
 	return out
 
 
@@ -291,6 +567,13 @@ func _load() -> void :
 	if cfg.load(FRIENDS_FILE) != OK:
 		return
 	player_id = str(cfg.get_value("player", "id", ""))
+	profile_letter = str(cfg.get_value("profile", "letter", "A"))
+	profile_color = clampi(int(cfg.get_value("profile", "color", 0)), 0, 7)
+	member_since = int(cfg.get_value("profile", "member_since", 0))
+	profile_badge = str(cfg.get_value("profile", "badge", ""))
+	_badge_initialized = bool(cfg.get_value("profile", "badge_initialized", false))
+	inbox_events = Array(cfg.get_value("profile", "inbox", []))
+	seen_request_events = Array(cfg.get_value("profile", "seen_request_events", []))
 	if cfg.has_section("friends"):
 		for fid in cfg.get_section_keys("friends"):
 			var data: Variant = cfg.get_value("friends", fid, {})
@@ -301,6 +584,13 @@ func _load() -> void :
 func _save() -> void :
 	var cfg: = ConfigFile.new()
 	cfg.set_value("player", "id", player_id)
+	cfg.set_value("profile", "letter", profile_letter)
+	cfg.set_value("profile", "color", profile_color)
+	cfg.set_value("profile", "member_since", member_since)
+	cfg.set_value("profile", "badge", profile_badge)
+	cfg.set_value("profile", "badge_initialized", _badge_initialized)
+	cfg.set_value("profile", "inbox", inbox_events)
+	cfg.set_value("profile", "seen_request_events", seen_request_events)
 	for fid in friends:
 		cfg.set_value("friends", fid, friends[fid])
 	cfg.save(FRIENDS_FILE)

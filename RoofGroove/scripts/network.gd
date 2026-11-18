@@ -444,23 +444,9 @@ func _p2p_setup(attempt_id: int) -> void :
 		p2p_note = "CGNAT"
 	public_ip = ip
 	var room_id: String = _random_room_id()
-	var invite: String = ""
-	var unique_invite: = false
-	for _try in 5:
-		invite = _random_invite_code()
-		var existing: Dictionary = await cloud.find_active_room(invite)
-		if existing.get("ok", false):
-			continue
-		if str(existing.get("message", "")) != "No active room has this invite code":
-			leave()
-			room_failed.emit("Could not check invite code availability: " + str(existing.get("message", "Firebase error")))
-			return
-		unique_invite = true
-		break
-	if not unique_invite:
-		leave()
-		room_failed.emit("Could not generate a unique invite code")
-		return
+	# The 10-character code has high entropy; Firestore's exists=false precondition
+	# prevents replacing any existing code, so no preliminary lookup is needed.
+	var invite: String = _random_invite_code()
 	var lan_ips: PackedStringArray = get_lan_ips()
 	var host_lan_ip: String = str(lan_ips[0]) if not lan_ips.is_empty() else ""
 	var registered: Dictionary = await cloud.register_active_room(room_id, invite, ip, P2P_PORT, host_lan_ip)

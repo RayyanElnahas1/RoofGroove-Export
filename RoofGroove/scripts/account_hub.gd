@@ -23,6 +23,9 @@ func _ready() -> void :
 	root.add_child(UI.label(tr("Tokens: %d") % Economy.balance(), 14, Color(1, 0.85, 0.4)))
 
 	_add(root, "ACCOUNT", "res://sence/account_menu.tscn")
+	var profile: Button = UI.button("PROFILE", 20, 60.0)
+	profile.pressed.connect(_open_profile)
+	root.add_child(profile)
 	var rank: = UI.button("RANKING", 20, 60.0)
 	rank.pressed.connect( func():
 		Network.set_meta("open_ranking", true)
@@ -44,6 +47,15 @@ func _add(root: Control, text: String, scene: String) -> void :
 
 func _go_back() -> void :
 	get_tree().change_scene_to_file("res://sence/main_menu.tscn")
+
+
+func _open_profile() -> void:
+	if Network.cloud != null and Network.cloud.is_signed_in():
+		Network.set_meta("profile_target_uid", Network.cloud.uid)
+		Network.set_meta("profile_can_add", false)
+	else:
+		Network.set_meta("profile_target_uid", "")
+	get_tree().change_scene_to_file("res://sence/profile_menu.tscn")
 
 
 func _unhandled_input(event: InputEvent) -> void :
