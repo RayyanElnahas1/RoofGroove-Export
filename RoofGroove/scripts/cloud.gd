@@ -855,10 +855,7 @@ func _authed(method: int, url: String, body: String = "") -> Dictionary:
 
 func _http(method: int, url: String, headers: Array, body: String = "") -> Dictionary:
 	var req: = HTTPRequest.new()
-<<<<<<< HEAD
 	# Firestore can take longer on a cold start or on mobile connections.
-=======
->>>>>>> 9e6e85d66d7e212cca9d3b5279b5f48dafaae269
 	req.timeout = 30.0
 	add_child(req)
 	var err: = req.request(url, PackedStringArray(headers), method, body)
