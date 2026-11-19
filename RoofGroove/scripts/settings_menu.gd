@@ -7,9 +7,7 @@ const MAIN_MENU: = "res://sence/main_menu.tscn"
 
 var _music_check: CheckBox
 var _music_slider: HSlider
-var _sfx_check: CheckBox
-var _sfx_slider: HSlider
-var _voice_check: CheckBox
+var _music_value: Label
 var _notif_check: CheckBox
 var _motion_check: CheckBox
 var _auto_update_check: CheckBox
@@ -46,6 +44,17 @@ func _ready() -> void :
 	col.add_child(UI.label("SETTINGS", 34))
 	col.add_child(HSeparator.new())
 
+	_music_check = _make_check("MUSIC")
+	col.add_child(_music_check)
+	var music_volume_row := HBoxContainer.new()
+	music_volume_row.add_theme_constant_override("separation", 12)
+	music_volume_row.add_child(UI.label("MUSIC VOLUME", 14, Color(0.8, 0.8, 0.85)))
+	_music_slider = _make_slider()
+	music_volume_row.add_child(_music_slider)
+	_music_value = UI.label("12%", 14, Color(1.0, 0.85, 0.4), 52.0)
+	music_volume_row.add_child(_music_value)
+	col.add_child(music_volume_row)
+	col.add_child(HSeparator.new())
 
 	col.add_child(UI.label("LANGUAGE", 16, Color(0.8, 0.8, 0.85)))
 	var lang_row: = HBoxContainer.new()
@@ -58,20 +67,6 @@ func _ready() -> void :
 		lang_btn.pressed.connect(_on_language_pressed.bind(lang_code))
 		lang_row.add_child(lang_btn)
 	col.add_child(lang_row)
-	col.add_child(HSeparator.new())
-
-
-	_music_check = _make_check("MUSIC")
-	_music_slider = _make_slider()
-	col.add_child(_row(_music_check, _music_slider))
-
-	_sfx_check = _make_check("SOUND FX")
-	_sfx_slider = _make_slider()
-	col.add_child(_row(_sfx_check, _sfx_slider))
-
-	_voice_check = _make_check("STORY VOICE")
-	col.add_child(_voice_check)
-
 	col.add_child(HSeparator.new())
 
 
@@ -103,19 +98,13 @@ func _ready() -> void :
 
 	_music_check.set_pressed_no_signal(GameSettings.music_on)
 	_music_slider.set_value_no_signal(GameSettings.music_volume)
-	_sfx_check.set_pressed_no_signal(GameSettings.sfx_on)
-	_sfx_slider.set_value_no_signal(GameSettings.sfx_volume)
-	_voice_check.set_pressed_no_signal(GameSettings.voice_on)
+	_music_value.text = "%d%%" % roundi(GameSettings.music_volume * 100.0)
 	_notif_check.set_pressed_no_signal(GameSettings.notifications_on)
 	_motion_check.set_pressed_no_signal(GameSettings.motion_on)
 	_auto_update_check.set_pressed_no_signal(GameSettings.auto_update)
 
 	_music_check.toggled.connect(_on_music_toggled)
-	_music_slider.value_changed.connect(_on_music_volume)
-	_sfx_check.toggled.connect(_on_sfx_toggled)
-	_voice_check.toggled.connect(_on_voice_toggled)
-	_sfx_slider.value_changed.connect(_on_sfx_volume)
-	_sfx_slider.drag_ended.connect(_on_sfx_drag_ended)
+	_music_slider.value_changed.connect(_on_music_volume_changed)
 	_notif_check.toggled.connect(_on_notif_toggled)
 	_motion_check.toggled.connect(_on_motion_toggled)
 	_auto_update_check.toggled.connect(_on_auto_update_toggled)
@@ -143,8 +132,8 @@ func _make_check(text: String) -> CheckBox:
 func _make_slider() -> HSlider:
 	var s: = HSlider.new()
 	s.min_value = 0.0
-	s.max_value = 1.0
-	s.step = 0.05
+	s.max_value = 0.22
+	s.step = 0.01
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	s.custom_minimum_size = Vector2(220, 36)
@@ -159,33 +148,15 @@ func _row(left: Control, right: Control) -> HBoxContainer:
 	return row
 
 
-func _on_music_toggled(on: bool) -> void :
+func _on_music_toggled(on: bool) -> void:
 	GameSettings.music_on = on
 	GameSettings.apply()
 
 
-func _on_music_volume(value: float) -> void :
-	GameSettings.music_volume = value
+func _on_music_volume_changed(value: float) -> void:
+	GameSettings.music_volume = clampf(value, 0.0, 0.22)
+	_music_value.text = "%d%%" % roundi(GameSettings.music_volume * 100.0)
 	GameSettings.apply()
-
-
-func _on_voice_toggled(on: bool) -> void :
-	GameSettings.voice_on = on
-	GameSettings.apply()
-
-
-func _on_sfx_toggled(on: bool) -> void :
-	GameSettings.sfx_on = on
-	GameSettings.apply()
-
-
-func _on_sfx_volume(value: float) -> void :
-	GameSettings.sfx_volume = value
-	GameSettings.apply()
-
-
-func _on_sfx_drag_ended(_changed: bool) -> void :
-	GameAudio.play_sfx("coin")
 
 
 func _on_notif_toggled(on: bool) -> void :

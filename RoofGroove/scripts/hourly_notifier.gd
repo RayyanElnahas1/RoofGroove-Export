@@ -5,7 +5,7 @@ extends Node
 const Messages: = preload("res://scripts/notification_messages.gd")
 
 const TITLE: = "Roof Groove"
-const CHANNEL_ID: = "hourly_messages"
+const CHANNEL_ID: = "hourly_messages_silent"
 const INTERVAL_SECONDS: = 21600
 const COUNT_AHEAD: = 16
 const FIRST_ID: = 1000
@@ -43,7 +43,7 @@ func _notification(what: int) -> void :
 func _on_initialized() -> void :
 	var channel: = NotificationChannel.new()
 	channel.set_id(CHANNEL_ID).set_name("Messages")\
-	.set_description("Messages from the game").set_importance(NotificationChannel.Importance.DEFAULT)
+		.set_description("Silent messages from the game").set_importance(NotificationChannel.Importance.LOW)
 	_scheduler.create_notification_channel(channel)
 	_initialized = true
 	refresh()

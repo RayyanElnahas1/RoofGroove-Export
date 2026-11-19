@@ -13,6 +13,7 @@ func _ready() -> void :
 	var center: = CenterContainer.new()
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.offset_top = 60.0
 
 	var root: = VBoxContainer.new()
 	root.custom_minimum_size = Vector2(minf(get_viewport_rect().size.x - 40.0, 480.0), 0)
@@ -21,6 +22,7 @@ func _ready() -> void :
 
 	root.add_child(UI.label(tr("ACCOUNT"), 28))
 	root.add_child(UI.label(tr("Tokens: %d") % Economy.balance(), 14, Color(1, 0.85, 0.4)))
+	root.add_child(UI.label(tr("Gems: %d") % Economy.gem_balance(), 14, Color("#5fe3ff")))
 
 	_add(root, "ACCOUNT", "res://sence/account_menu.tscn")
 	var profile: Button = UI.button(tr("PROFILE"), 20, 60.0)

@@ -126,7 +126,9 @@ func _ready() -> void :
 			cam.limit_top = int(TOP_Y)
 			cam.limit_bottom = 48
 		_attach_overlay(_player, _my_id)
-	_build_ui()
+		_build_ui()
+	if Network.in_room():
+		add_child(preload("res://scripts/gameplay_chat.gd").new())
 	Network.go_received.connect(_begin, CONNECT_ONE_SHOT)
 	Network.shot_received.connect( func(_id: int, pos: Vector2, dir: float) -> void : _spawn_bullet(pos, dir, false))
 	Network.pvp_updated.connect(_on_pvp_updated)

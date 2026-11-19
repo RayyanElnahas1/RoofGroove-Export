@@ -4,6 +4,7 @@ extends Control
 
 const UI: = preload("res://scripts/ui_kit.gd")
 const PAGE_SIZE: = 12
+const Abilities: = preload("res://scripts/skin_abilities.gd")
 
 var _tokens_label: Label
 var _status: Label
@@ -25,10 +26,11 @@ func _ready() -> void :
 	var center: = CenterContainer.new()
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.offset_top = 60.0
 
 	var vp: = get_viewport_rect().size
 	var root: = VBoxContainer.new()
-	root.custom_minimum_size = Vector2(minf(vp.x - 40.0, 680.0), vp.y - 40.0)
+	root.custom_minimum_size = Vector2(minf(vp.x - 40.0, 680.0), vp.y - 110.0)
 	root.add_theme_constant_override("separation", 10)
 	center.add_child(root)
 
@@ -105,8 +107,15 @@ func _ordered_ids() -> Array:
 			gen_ids.append(id)
 		else:
 			base_ids.append(id)
-	gen_ids.sort_custom( func(a: String, b: String) -> bool: return int(Economy.SKINS[a]["price"]) < int(Economy.SKINS[b]["price"]))
+	gen_ids.sort_custom( func(a: String, b: String) -> bool: return _sort_key(a) < _sort_key(b))
 	return base_ids + gen_ids
+
+
+func _sort_key(id: String) -> int:
+	var info: Dictionary = Economy.SKINS[id]
+	if info.has("gem_price"):
+		return 1000000 + int(info["gem_price"])
+	return int(info["price"])
 
 
 func _page_count() -> int:
@@ -119,7 +128,7 @@ func _go_page(d: int) -> void :
 
 
 func _refresh(_id: Variant = null) -> void :
-	_tokens_label.text = tr("Tokens: %d") % Economy.balance()
+	_tokens_label.text = tr("Tokens: %d") % Economy.balance() + "     " + tr("Gems: %d") % Economy.gem_balance()
 	for c in _grid.get_children():
 		c.queue_free()
 	var ids: = _ordered_ids()
@@ -148,7 +157,12 @@ func _make_card(id: String) -> Control:
 	Economy.set_skin(knight, id, true)
 	holder.add_child(knight)
 
-	box.add_child(UI.label(str(info["name"]), 14))
+	var name_color: = Color("#ffd447") if Abilities.is_golden(id) else Color.WHITE
+	box.add_child(UI.label(str(info["name"]), 14, name_color))
+	var tier_text: = Abilities.tier_label(id)
+	if tier_text != "":
+		box.add_child(UI.label(tier_text, 10, name_color))
+	box.add_child(UI.label(Abilities.describe(id), 10, Color("#8fe3ff"), 150.0))
 
 	var btn: = UI.button("", 12, 44.0)
 	var price: int = info["price"]
@@ -162,7 +176,10 @@ func _make_card(id: String) -> Control:
 		btn.text = "LOCKED - CODE ONLY"
 		btn.disabled = true
 	else:
-		btn.text = tr("BUY - %d") % price
+		if info.has("gem_price"):
+			btn.text = tr("BUY - %d GEMS") % int(info["gem_price"])
+		else:
+			btn.text = tr("BUY - %d") % price
 		if not Economy.can_buy(id):
 			btn.modulate = Color(1, 1, 1, 0.5)
 		btn.pressed.connect( func() -> void : _on_buy(id))
@@ -174,7 +191,8 @@ func _on_buy(id: String) -> void :
 	if Economy.buy(id):
 		_status.text = ""
 	else:
-		_status.text = tr("Not enough tokens")
+		var need_gems: bool = Economy.SKINS.has(id) and Economy.SKINS[id].has("gem_price")
+		_status.text = tr("Not enough gems") if need_gems else tr("Not enough tokens")
 
 
 func _on_redeem() -> void :

@@ -35,6 +35,7 @@ var SKINS: Dictionary = {}
 
 var earned: = 0
 var bonus: = 0
+var gems_granted: = 0  # set ONLY from Firebase (players/{uid}.gems); never written by the game
 var used_codes: Array = []
 var owned: Array = ["classic"]
 var equipped: = "classic"
@@ -65,6 +66,18 @@ func balance() -> int:
 	return maxi(0, earned + bonus - spent())
 
 
+func gem_spent() -> int:
+	var total: = 0
+	for id in owned:
+		if SKINS.has(id):
+			total += maxi(0, int(SKINS[id].get("gem_price", 0)))
+	return total
+
+
+func gem_balance() -> int:
+	return maxi(0, gems_granted - gem_spent())
+
+
 func add_tokens(n: int) -> void :
 	if n <= 0:
 		return
@@ -84,6 +97,8 @@ func owns(id: String) -> bool:
 func can_buy(id: String) -> bool:
 	if not SKINS.has(id) or owns(id):
 		return false
+	if SKINS[id].has("gem_price"):
+		return gem_balance() >= int(SKINS[id]["gem_price"])
 	var price: int = SKINS[id]["price"]
 	return price >= 0 and balance() >= price
 
@@ -205,8 +220,10 @@ func bind(node: AnimatedSprite2D) -> void :
 
 
 
-func merge_cloud(cloud_earned: int, cloud_owned: Array, cloud_equipped: String, cloud_bonus: int = 0, cloud_used: Array = []) -> void :
+func merge_cloud(cloud_earned: int, cloud_owned: Array, cloud_equipped: String, cloud_bonus: int = 0, cloud_used: Array = [], cloud_gems: int = -1) -> void :
 	earned = maxi(earned, cloud_earned)
+	if cloud_gems >= 0:
+		gems_granted = cloud_gems
 	bonus = maxi(0, cloud_bonus)
 	for id in cloud_owned:
 		if SKINS.has(id) and not owned.has(id):
@@ -241,6 +258,7 @@ func _save() -> void :
 	var cfg: = ConfigFile.new()
 	cfg.set_value("eco", "earned", earned)
 	cfg.set_value("eco", "bonus", bonus)
+	cfg.set_value("eco", "gems", gems_granted)
 	cfg.set_value("eco", "used_codes", used_codes)
 	cfg.set_value("eco", "owned", owned)
 	cfg.set_value("eco", "equipped", equipped)
@@ -253,6 +271,7 @@ func _load() -> void :
 		return
 	earned = int(cfg.get_value("eco", "earned", 0))
 	bonus = int(cfg.get_value("eco", "bonus", 0))
+	gems_granted = int(cfg.get_value("eco", "gems", 0))
 	used_codes = Array(cfg.get_value("eco", "used_codes", []))
 	owned = Array(cfg.get_value("eco", "owned", ["classic"]))
 	equipped = str(cfg.get_value("eco", "equipped", "classic"))

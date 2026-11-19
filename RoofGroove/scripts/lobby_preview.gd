@@ -369,7 +369,10 @@ func _build_world_panel(layer: CanvasLayer) -> void :
 
 func _cycle_mode() -> void :
 	var i: int = Network.MODES.find(Network.room_mode)
-	Network.set_room_mode(str(Network.MODES[(i + 1) % Network.MODES.size()]))
+	var next_mode := str(Network.MODES[(i + 1) % Network.MODES.size()])
+	if next_mode == "race" and Network.room_world in [Network.BUILTIN_ENDLESS_WORLD, Network.BUILTIN_CLASSIC_WORLD]:
+		Network.set_room_world("", "")
+	Network.set_room_mode(next_mode)
 
 
 func _open_worlds() -> void :
@@ -378,6 +381,9 @@ func _open_worlds() -> void :
 	for c in _world_list.get_children():
 		c.queue_free()
 	_add_world_choice("", tr("DEFAULT"))
+	if Network.room_mode != "race":
+		_add_world_choice(Network.BUILTIN_ENDLESS_WORLD, tr("ENDLESS WORLD"))
+		_add_world_choice(Network.BUILTIN_CLASSIC_WORLD, tr("CLASSIC WORLD"))
 	var r: Dictionary = await WorldData.list_online()
 	if not is_inside_tree():
 		return

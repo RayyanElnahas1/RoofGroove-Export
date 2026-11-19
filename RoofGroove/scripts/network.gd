@@ -33,6 +33,8 @@ signal pvp_kill(killer: int, victim: int)
 signal pvp_respawn(id: int, spawn_index: int)
 signal pvp_ended(winner: int)
 signal lobby_requested()
+signal chat_received(id: int, player_name: String, message: String)
+signal voice_packet_received(id: int, packet: PackedByteArray)
 
 enum Mode{OFFLINE, LAN, ONLINE}
 
@@ -53,6 +55,11 @@ const CFG_FILE: = "user://online.cfg"
 const MIN_TIME: = 10.0
 const NAME_MAX: = 12
 const USERNAME_MIN: = 3
+const CHAT_MAX_CHARS := 240
+const VOICE_PACKET_BYTES := 640
+const VOICE_MAX_MEMBERS := 16
+const BUILTIN_ENDLESS_WORLD := "__roofgroove_endless__"
+const BUILTIN_CLASSIC_WORLD := "__roofgroove_classic__"
 
 
 var mode: Mode = Mode.OFFLINE
@@ -130,6 +137,8 @@ var _peer_names: Dictionary = {}
 var _peer_skins: Dictionary = {}
 var _peer_pos: Dictionary = {}
 var _last_hit_ms: Dictionary = {}
+var _last_chat_ms: Dictionary = {}
+var _last_voice_ms: Dictionary = {}
 var _room_poll_elapsed: = 0.0
 var _room_heartbeat_elapsed: = 0.0
 var _room_polling: = false
@@ -411,10 +420,13 @@ func _lookup_public_ip() -> String:
 func _p2p_setup(attempt_id: int) -> void :
 	p2p_status.emit("Opening port ...")
 	var result: = {}
-	var tid: = WorkerThreadPool.add_task( func(): _upnp_worker(P2P_PORT, result))
-	while not WorkerThreadPool.is_task_completed(tid):
-		await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(tid)
+	# UPnP discovery in a worker thread is a suspected crash source on Android (and rarely works on
+	# mobile networks anyway), so it is skipped there; the public-IP lookup below still runs.
+	if not OS.has_feature("android"):
+		var tid: = WorkerThreadPool.add_task( func(): _upnp_worker(P2P_PORT, result))
+		while not WorkerThreadPool.is_task_completed(tid):
+			await get_tree().process_frame
+		WorkerThreadPool.wait_for_task_completion(tid)
 	if attempt_id != _attempt or not is_p2p_host:
 		if result.has("upnp"):
 			_close_upnp(result["upnp"])
@@ -603,6 +615,9 @@ func leave() -> void :
 	_peer_room.clear()
 	_peer_names.clear()
 	_peer_skins.clear()
+	_peer_pos.clear()
+	_last_chat_ms.clear()
+	_last_voice_ms.clear()
 	var peer: = multiplayer.multiplayer_peer
 	if peer != null and not (peer is OfflineMultiplayerPeer):
 		peer.close()
@@ -1253,6 +1268,8 @@ func _handle_world(id: int, world_id: String, world_name: String) -> void :
 
 
 func _handle_leave(id: int) -> void :
+	_last_chat_ms.erase(id)
+	_last_voice_ms.erase(id)
 	var code: String = _peer_room.get(id, "")
 	if code == "":
 		return
@@ -1344,3 +1361,78 @@ func _clean_name(s: String) -> String:
 	return s if s != "" else "Player"
 
 
+
+
+func send_chat_message(raw_message: String) -> void:
+	if not in_room():
+		return
+	var message := raw_message.strip_edges().strip_escapes().replace("\n", " ").replace("\r", " ").left(CHAT_MAX_CHARS)
+	if message.is_empty():
+		return
+	if multiplayer.is_server():
+		_handle_chat(1, message)
+	elif _connected:
+		srv_chat_message.rpc_id(1, message)
+
+
+func send_voice_packet(packet: PackedByteArray) -> void:
+	if not in_room() or packet.size() != VOICE_PACKET_BYTES:
+		return
+	if multiplayer.is_server():
+		_handle_voice_packet(1, packet)
+	elif _connected:
+		srv_voice_packet.rpc_id(1, packet)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func srv_chat_message(message: String) -> void:
+	if multiplayer.is_server():
+		_handle_chat(multiplayer.get_remote_sender_id(), message)
+
+
+@rpc("authority", "call_remote", "reliable")
+func cl_chat_message(id: int, name: String, message: String) -> void:
+	chat_received.emit(id, name, message)
+
+
+@rpc("any_peer", "call_remote", "unreliable")
+func srv_voice_packet(packet: PackedByteArray) -> void:
+	if multiplayer.is_server():
+		_handle_voice_packet(multiplayer.get_remote_sender_id(), packet)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func cl_voice_packet(id: int, packet: PackedByteArray) -> void:
+	if packet.size() == VOICE_PACKET_BYTES:
+		voice_packet_received.emit(id, packet)
+
+
+func _handle_chat(id: int, raw_message: String) -> void:
+	var room := _room_of(id)
+	if room.is_empty() or not bool(room.get("started", false)):
+		return
+	var message := raw_message.strip_edges().strip_escapes().replace("\n", " ").replace("\r", " ").left(CHAT_MAX_CHARS)
+	if message.is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	if _last_chat_ms.has(id) and now - int(_last_chat_ms[id]) < 800:
+		return
+	_last_chat_ms[id] = now
+	var name := str(_peer_names.get(id, "Player")).left(NAME_MAX)
+	for member_id in room["members"]:
+		_to(int(member_id), &"cl_chat_message", [id, name, message])
+
+
+func _handle_voice_packet(id: int, packet: PackedByteArray) -> void:
+	var room := _room_of(id)
+	if room.is_empty() or not bool(room.get("started", false)):
+		return
+	if packet.size() != VOICE_PACKET_BYTES or (room["members"] as Array).size() > VOICE_MAX_MEMBERS:
+		return
+	var now := Time.get_ticks_msec()
+	if _last_voice_ms.has(id) and now - int(_last_voice_ms[id]) < 10:
+		return
+	_last_voice_ms[id] = now
+	for member_id in room["members"]:
+		if int(member_id) != id:
+			_to(int(member_id), &"cl_voice_packet", [id, packet])

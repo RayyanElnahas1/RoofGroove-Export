@@ -42,6 +42,8 @@ func _ready() -> void :
 	else:
 		Network.run_active = true
 	_build_ui()
+	if Network.in_room():
+		add_child(preload("res://scripts/gameplay_chat.gd").new())
 	_setup_finish_zone()
 	Network.state_received.connect(_on_state)
 	Network.peer_left.connect(_on_peer_left)

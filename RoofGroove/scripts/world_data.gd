@@ -287,8 +287,10 @@ static func list_online() -> Dictionary:
 	if not bool(r["ok"]):
 		var code: = int(r["code"])
 		var err: = "Could not reach the server"
-		if code == 403 or code == 401:
+		if code == 401:
 			err = "Sign in to browse worlds"
+		elif code == 403:
+			err = "Firebase denied access to worlds. Check Firestore rules."
 		return {"ok": false, "error": err, "worlds": []}
 	var out: Array = []
 	var docs: Variant = (r["data"] as Dictionary).get("documents", [])
@@ -319,6 +321,8 @@ static func fetch_online(id: String) -> Dictionary:
 		return {"ok": false, "error": "Invalid world"}
 	var r: Dictionary = await _fetch("%s/%s" % [COLLECTION, id])
 	if not bool(r["ok"]):
+		if int(r.get("code", 0)) == 403:
+			return {"ok": false, "error": "Firebase denied access to worlds. Check Firestore rules."}
 		return {"ok": false, "error": "Could not load the world"}
 	var f: Dictionary = (r["data"] as Dictionary).get("fields", {})
 	var w: = sanitize(JSON.parse_string(str(_fv(f, "data", ""))))

@@ -23,7 +23,15 @@ static func go(host: Node) -> String:
 			Network.teleported_run = false
 			CustomWorld.play(host.get_tree(), rw, "Race Track", "res://sence/main_menu.tscn", false, true)
 		else:
-			host.get_tree().change_scene_to_file("res://sence/checkpoint_selector.tscn")
+				host.get_tree().change_scene_to_file("res://sence/checkpoint_selector.tscn")
+			return ""
+	if Network.room_world == Network.BUILTIN_ENDLESS_WORLD or Network.room_world == Network.BUILTIN_CLASSIC_WORLD:
+		if race:
+			return "Choose a published world with a finish line for race mode."
+		Network.run_active = false
+		Network.teleported_run = false
+		var scene_path := "res://sence/world_generated.tscn" if Network.room_world == Network.BUILTIN_ENDLESS_WORLD else "res://sence/world.tscn"
+		host.get_tree().change_scene_to_file(scene_path)
 		return ""
 	var id: = Network.room_world
 	var world_name: = Network.room_world_name

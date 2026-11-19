@@ -10,6 +10,9 @@ const MAX_PRICE: = 100000
 const SPECIES: = ["Robot", "Alien", "Frog", "Cat", "Bear", "Skeleton", "Mushroom", "Pumpkin", "Imp", "Penguin", 
 	"Fox", "Owl", "Drake", "Ghost", "Slime", "Cactus", "Snowman", "Astronaut", "Zombie", "Cyclops"]
 const VARIANTS: = ["", "Scout", "Hiker", "Dandy", "Golden"]
+# Golden skins (variant 4) are bought with GEMS, which are only added from Firebase.
+const GOLD_GEM_MIN: = 10
+const GOLD_GEM_STEP: = 5
 
 
 static func skin_id(i: int) -> String:
@@ -34,11 +37,15 @@ static func price_for(i: int) -> int:
 static func catalog(_base_skins: Dictionary = {}) -> Dictionary:
 	var out: = {}
 	for i in COUNT:
-		out[skin_id(i)] = {
+		var info: = {
 			"name": skin_name(i), 
 			"price": price_for(i), 
 			"group": "boy", 
 			"sheet": "res://sprites/new_skins/%s.png" % skin_id(i), 
 			"gen": true, 
 		}
+		if i / 20 == 4:
+			info["price"] = 0
+			info["gem_price"] = GOLD_GEM_MIN + (i - 80) * GOLD_GEM_STEP
+		out[skin_id(i)] = info
 	return out

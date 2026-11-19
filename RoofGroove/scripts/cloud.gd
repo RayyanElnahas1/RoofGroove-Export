@@ -646,7 +646,8 @@ func _merge_economy(f: Dictionary) -> void :
 		_str_array(f, "skins_owned"), 
 		str(_fv(f, "skin_equipped", "")), 
 		int(_fv(f, "tokens_bonus", 0)), 
-		_str_array(f, "codes_used"))
+		_str_array(f, "codes_used"), 
+		int(_fv(f, "gems", 0)))
 
 
 

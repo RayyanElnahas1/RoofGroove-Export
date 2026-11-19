@@ -9,7 +9,7 @@ const PATH: = "user://settings.cfg"
 var music_on: = true
 var sfx_on: = true
 var voice_on: = true
-var music_volume: = 0.7
+var music_volume: = 0.12
 var sfx_volume: = 1.0
 var notifications_on: = true
 var motion_on: = true
@@ -28,7 +28,7 @@ func load_settings() -> void :
 	music_on = bool(cfg.get_value("audio", "music_on", music_on))
 	sfx_on = bool(cfg.get_value("audio", "sfx_on", sfx_on))
 	voice_on = bool(cfg.get_value("audio", "voice_on", voice_on))
-	music_volume = clampf(float(cfg.get_value("audio", "music_volume", music_volume)), 0.0, 1.0)
+	music_volume = clampf(float(cfg.get_value("audio", "music_volume", music_volume)), 0.0, 0.22)
 	sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", sfx_volume)), 0.0, 1.0)
 	notifications_on = bool(cfg.get_value("game", "notifications_on", notifications_on))
 	motion_on = bool(cfg.get_value("game", "motion_on", motion_on))

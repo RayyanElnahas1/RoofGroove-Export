@@ -38,10 +38,12 @@ Updater="*res://scripts/updater.gd"
 DayCycle="*res://scripts/day_cycle.gd"
 GameSettings="*res://scripts/game_settings.gd"
 GameAudio="*res://scripts/game_audio.gd"
+VoiceChat="*res://scripts/voice_chat.gd"
 Loc="*res://scripts/loc.gd"
 GyroTilt="*res://scripts/gyro_tilt.gd"
 UIStyle="*res://scripts/ui_style.gd"
 Economy="*res://scripts/economy.gd"
+TopBar="*res://scripts/top_bar.gd"
 
 [display]
 

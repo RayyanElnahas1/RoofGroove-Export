@@ -38,11 +38,6 @@ var _arrow: Control
 var _portrait_panel: PanelContainer
 var _portrait_holder: Control
 var _portrait_sprite: AnimatedSprite2D
-var _blip: AudioStreamPlayer
-var _cur_who: = ""
-var _cur_len: = 0
-var _last_chars: = 0
-var _tts: = false
 
 
 
@@ -141,12 +136,6 @@ func _build() -> void :
 	_arrow.visible = false
 	arrow_row.add_child(_arrow)
 
-	_blip = AudioStreamPlayer.new()
-	_blip.stream = StoryVoice.blip_stream()
-	_blip.bus = "SFX"
-	_blip.volume_db = -8.0
-	add_child(_blip)
-
 	_arrow_tween = create_tween().set_loops()
 	_arrow_tween.tween_property(_arrow, "modulate:a", 0.25, 0.45)
 	_arrow_tween.tween_property(_arrow, "modulate:a", 1.0, 0.45)
@@ -198,31 +187,15 @@ func _show_page(i: int) -> void :
 	_arrow.visible = false
 	_update_portrait(who)
 
-	_cur_who = who
-	_cur_len = txt.length()
-	_last_chars = 0
-	_tts = StoryVoice.speak(who, txt)
+	StoryVoice.speak(who, txt)
 	_typing = true
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
 	var dur: = clampf(float(txt.length()) * 0.028, 0.5, 3.2)
-	if StoryVoice.last_length > 0.0:
-		dur = clampf(StoryVoice.last_length * 0.9, 0.8, 14.0)
 	_tween = create_tween()
 	_tween.tween_property(_text_label, "visible_ratio", 1.0, dur)
 	_tween.tween_callback(_on_typed)
 	page_shown.emit(i, page)
-
-
-func _process(_delta: float) -> void :
-
-	if not _typing or _tts or not GameSettings.voice_on or _cur_len <= 0:
-		return
-	var chars: = int(_text_label.visible_ratio * float(_cur_len))
-	if chars >= _last_chars + 2:
-		_last_chars = chars
-		_blip.pitch_scale = StoryVoice.pitch_for(_cur_who) * randf_range(0.92, 1.08)
-		_blip.play()
 
 
 func _on_typed() -> void :

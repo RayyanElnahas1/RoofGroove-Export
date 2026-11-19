@@ -5,6 +5,7 @@ const JUMP_FORCE = -200
 const GRAVITY = 900
 const TouchSkin: = preload("res://scripts/touch_skin.gd")
 const StoryEffects: = preload("res://scripts/story_effects.gd")
+const SkinAbilities: = preload("res://scripts/skin_abilities.gd")
 
 
 var is_remote: = false
@@ -18,6 +19,9 @@ var input_locked: = false
 
 var _target: = Vector2.ZERO
 var _got_first: = false
+var _ab: Dictionary = {"speed": 1.0, "jump": 1.0, "gravity": 1.0, "air_jumps": 0, "air_jump_power": 0.0, "coyote": 0.0}
+var _coyote_left: = 0.0
+var _air_jumps_left: = 0
 
 
 func _ready() -> void :
@@ -49,7 +53,17 @@ func _ready() -> void :
 	else:
 		add_to_group("local_player")
 		Economy.bind(anim)
+		_refresh_abilities()
+		Economy.skin_changed.connect(_on_local_skin_changed)
 		_setup_touch_controls()
+
+
+func _on_local_skin_changed(_id: String) -> void :
+	_refresh_abilities()
+
+
+func _refresh_abilities() -> void :
+	_ab = SkinAbilities.get_for(Economy.equipped)
 
 
 func _on_remote_skin(id: int, skin: String) -> void :
@@ -175,18 +189,29 @@ func _physics_process(delta):
 		return
 
 
-	velocity.y += GRAVITY * StoryEffects.gravity_mult() * delta
+	velocity.y += GRAVITY * StoryEffects.gravity_mult() * float(_ab["gravity"]) * delta
 
 
 	var direction: = 0.0
 	if not input_locked:
 		direction = Input.get_action_strength("ui_right") - Input.get_action_strength("ui_left")
-	velocity.x = direction * SPEED * StoryEffects.speed_mult()
+	velocity.x = direction * SPEED * StoryEffects.speed_mult() * float(_ab["speed"])
 
 
-	if not input_locked and is_on_floor() and Input.is_action_just_pressed("ui_up"):
-		velocity.y = JUMP_FORCE * StoryEffects.jump_mult()
-		GameAudio.play_sfx("jump")
+	if is_on_floor():
+		_coyote_left = float(_ab["coyote"])
+		_air_jumps_left = int(_ab["air_jumps"])
+	else:
+		_coyote_left = maxf(0.0, _coyote_left - delta)
+	if not input_locked and Input.is_action_just_pressed("ui_up"):
+		if is_on_floor() or _coyote_left > 0.0:
+			velocity.y = JUMP_FORCE * StoryEffects.jump_mult() * float(_ab["jump"])
+			_coyote_left = 0.0
+			GameAudio.play_sfx("jump")
+		elif _air_jumps_left > 0:
+			_air_jumps_left -= 1
+			velocity.y = JUMP_FORCE * StoryEffects.jump_mult() * float(_ab["jump"]) * float(_ab["air_jump_power"])
+			GameAudio.play_sfx("jump")
 
 
 	move_and_slide()
