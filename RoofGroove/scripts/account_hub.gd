@@ -2,6 +2,7 @@ extends Control
 
 
 const UI: = preload("res://scripts/ui_kit.gd")
+const Fx: = preload("res://scripts/ui_fx.gd")
 
 
 func _ready() -> void :
@@ -13,7 +14,7 @@ func _ready() -> void :
 	var center: = CenterContainer.new()
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.offset_top = 60.0
+	center.offset_top = 88.0
 
 	var root: = VBoxContainer.new()
 	root.custom_minimum_size = Vector2(minf(get_viewport_rect().size.x - 40.0, 480.0), 0)
@@ -39,6 +40,11 @@ func _ready() -> void :
 	var back: = UI.button(tr("BACK"))
 	back.pressed.connect(_go_back)
 	root.add_child(back)
+	var fade_index: = 0
+	for child in root.get_children():
+		if child is CanvasItem:
+			Fx.fade_in(child, minf(float(fade_index) * 0.05, 0.4), 0.3)
+		fade_index += 1
 
 
 func _add(root: Control, text: String, scene: String) -> void :

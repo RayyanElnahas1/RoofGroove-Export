@@ -8,6 +8,9 @@ const StoryState: = preload("res://scripts/story_state.gd")
 
 
 func _ready() -> void :
+	# Story texts, tips and monsters belong to story mode only: leaving it resets the flag.
+	StoryState.active = false
+	StoryState.respawning = false
 	Engine.time_scale = 1.0
 	var bg: = ColorRect.new()
 	bg.color = Color(0.08, 0.08, 0.12)
@@ -17,7 +20,7 @@ func _ready() -> void :
 	var center: = CenterContainer.new()
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.offset_top = 60.0
+	center.offset_top = 88.0
 
 	var root: = VBoxContainer.new()
 	root.custom_minimum_size = Vector2(minf(get_viewport_rect().size.x - 40.0, 480.0), 0)

@@ -28,7 +28,7 @@ func _ready() -> void :
 	var center: = CenterContainer.new()
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.offset_top = 60.0
+	center.offset_top = 88.0
 
 	var root: = VBoxContainer.new()
 	root.custom_minimum_size = Vector2(480, 0)

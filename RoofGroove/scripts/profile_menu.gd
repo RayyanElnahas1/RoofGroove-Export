@@ -2,6 +2,8 @@ extends Control
 
 const UI: = preload("res://scripts/ui_kit.gd")
 const SAFE_AREA: = preload("res://scripts/safe_area.gd")
+const Layout: = preload("res://scripts/menu_layout.gd")
+const AvatarFx: = preload("res://scripts/avatar_fx.gd")
 
 var _uid: String = ""
 var _profile: Dictionary = {}
@@ -24,7 +26,7 @@ func _ready() -> void:
 	safe.set_script(SAFE_AREA)
 	add_child(safe)
 	for side in ["left", "right", "top", "bottom"]:
-		safe.add_theme_constant_override("margin_" + side, 16)
+		safe.add_theme_constant_override("margin_" + side, 16 + (Layout.SPACE if side == "top" else 0))
 	var scroll: = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	safe.add_child(scroll)
@@ -59,7 +61,7 @@ func _build_profile(root: VBoxContainer) -> void:
 	var header: = HBoxContainer.new()
 	header.add_theme_constant_override("separation", 16)
 	root.add_child(header)
-	_avatar_view = _avatar(str(_profile.get("letter", "A")), int(_profile.get("color", 0)), 112)
+	_avatar_view = _avatar(str(_profile.get("letter", "A")), int(_profile.get("color", 0)), 112, str(_profile.get("badge", "")))
 	header.add_child(_avatar_view)
 	var identity: = VBoxContainer.new()
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -127,7 +129,7 @@ func _build_profile(root: VBoxContainer) -> void:
 	root.add_child(_back_button())
 
 
-func _avatar(letter: String, color_index: int, size: int) -> PanelContainer:
+func _avatar(letter: String, color_index: int, size: int, badge: String = "") -> PanelContainer:
 	var panel: = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(size, size)
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -137,10 +139,12 @@ func _avatar(letter: String, color_index: int, size: int) -> PanelContainer:
 	style.set_border_width_all(4)
 	style.shadow_color = Color(0, 0, 0, 0.35)
 	style.shadow_size = 4
+	AvatarFx.decorate_style(style, badge)
 	panel.add_theme_stylebox_override("panel", style)
 	var center: = CenterContainer.new()
 	panel.add_child(center)
 	center.add_child(UI.label(letter.to_upper(), maxi(22, size / 2), Color.WHITE))
+	AvatarFx.animate(panel, style, badge)
 	return panel
 
 

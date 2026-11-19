@@ -48,6 +48,9 @@ const MAX_ROOM_PLAYERS: = 4000
 const P2P_PORT: = 24680
 const IP_LOOKUP_URL: = "https://api.ipify.org"
 const CloudScript: = preload("res://scripts/cloud.gd")
+const RelayClient: = preload("res://scripts/relay_client.gd")
+const DIRECT_TIMEOUT_WITH_RELAY: = 5.0
+const RELAY_TIMEOUT: = 80.0
 const LEVEL_PATH: = "res://sence/world_generated.tscn"
 const LEVEL_ID: = "hard"
 const CODE_CHARS: = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -106,6 +109,11 @@ var is_p2p_host: = false
 var public_ip: = ""
 var p2p_note: = ""
 var _upnp: UPNP = null
+var _relay: Node = null
+var _relay_url: = ""
+var _relay_url_loaded: = false
+var _fallback: Dictionary = {}
+var _relay_phase: = false
 var _attempt: = 0
 
 
@@ -366,13 +374,26 @@ func _join_online_room_async(code: String, attempt_id: int) -> void:
 		room_failed.emit("The room record is incomplete")
 		return
 	_pending = {"type": "join", "code": room_id}
+	var relay_url: = await _get_relay_url()
+	if attempt_id != _attempt or mode != Mode.OFFLINE:
+		return
+	if relay_url != "":
+		_warm_relay(relay_url)
+		_fallback = {"url": relay_url, "room": room_id}
+		if host_ip == "relay":
+			_start_relay_join()
+			return
 	var connect_ip: String = host_lan_ip if _same_lan_subnet(host_lan_ip) else host_ip
 	var err: = _open_client(connect_ip, host_port, Mode.ONLINE)
 	if err != OK:
+		if not _fallback.is_empty():
+			_start_relay_join()
+			return
 		room_failed.emit("Could not connect to the room host")
 		return
 	var my_attempt: int = _attempt
-	get_tree().create_timer(CONNECT_TIMEOUT).timeout.connect(func(): _on_attempt_timeout(my_attempt))
+	var direct_timeout: = DIRECT_TIMEOUT_WITH_RELAY if relay_url != "" else CONNECT_TIMEOUT
+	get_tree().create_timer(direct_timeout).timeout.connect(func(): _on_attempt_timeout(my_attempt))
 
 
 func _is_private_ip(ip: String) -> bool:
@@ -419,6 +440,11 @@ func _lookup_public_ip() -> String:
 ## must use, builds the room code and opens the lobby. No central server is involved.
 func _p2p_setup(attempt_id: int) -> void :
 	p2p_status.emit("Opening port ...")
+	var relay_url: = await _get_relay_url()
+	if attempt_id != _attempt or not is_p2p_host:
+		return
+	if relay_url != "":
+		_warm_relay(relay_url)
 	var result: = {}
 	# UPnP discovery in a worker thread is a suspected crash source on Android (and rarely works on
 	# mobile networks anyway), so it is skipped there; the public-IP lookup below still runs.
@@ -446,6 +472,8 @@ func _p2p_setup(attempt_id: int) -> void :
 		if lan.size() > 0:
 			ip = lan[0]
 			p2p_note = "NO_INTERNET_ADDRESS"
+		elif relay_url != "":
+			ip = "relay"
 		else:
 			leave()
 			room_failed.emit("Could not find your network address")
@@ -454,6 +482,8 @@ func _p2p_setup(attempt_id: int) -> void :
 		p2p_note = "NO_UPNP"
 	elif ext != "" and _is_private_ip(ext):
 		p2p_note = "CGNAT"
+	if relay_url != "":
+		p2p_note = ""
 	public_ip = ip
 	var room_id: String = _random_room_id()
 	# The 10-character code has high entropy; Firestore's exists=false precondition
@@ -471,12 +501,100 @@ func _p2p_setup(attempt_id: int) -> void :
 	invite_code = invite
 	_room_poll_elapsed = 0.0
 	_room_heartbeat_elapsed = 0.0
-	print("[net] room ip=", ip, " note=", p2p_note, " invite=", invite_code)
+	print("[net] room ip=", ip, " note=", p2p_note, " invite=", invite_code, " relay=", relay_url != "")
+	if relay_url != "":
+		_start_relay_host(relay_url, room_id)
 	_rooms[room_id] = _new_room(1, room_id)
 	_peer_room[1] = room_id
 	_peer_names[1] = player_name
 	_peer_skins[1] = Economy.equipped
 	cl_room_joined(room_id, {1: player_name}, 1, false)
+
+
+## Relay server (WebSocket) that makes rooms work through any router. Its address is read from
+## Firestore config/relay (field "url", e.g. wss://my-relay.onrender.com). Without it only direct P2P is used.
+func _get_relay_url() -> String:
+	if _relay_url_loaded:
+		return _relay_url
+	if cloud == null or not cloud.is_signed_in():
+		return ""
+	var url: = ""
+	var r: Dictionary = await cloud.doc_get("config/relay")
+	if bool(r.get("ok", false)) and r.get("data") is Dictionary:
+		url = str(cloud._fv(r["data"].get("fields", {}), "url", "")).strip_edges()
+	_relay_url = url.rstrip("/") if (url.begins_with("wss://") or url.begins_with("ws://")) else ""
+	_relay_url_loaded = true
+	return _relay_url
+
+
+## Free hosts put idle servers to sleep; a plain HTTP request wakes the relay up in the background.
+func _warm_relay(url: String) -> void :
+	var req: = HTTPRequest.new()
+	req.timeout = 70.0
+	add_child(req)
+	req.request_completed.connect( func(_result, _code, _headers, _body): req.queue_free())
+	if req.request(url.replace("wss://", "https://").replace("ws://", "http://") + "/health") != OK:
+		req.queue_free()
+
+
+func _stop_relay() -> void :
+	if _relay != null and is_instance_valid(_relay):
+		_relay.stop()
+	_relay = null
+
+
+func _start_relay_host(url: String, room_id: String) -> void :
+	_stop_relay()
+	_relay = RelayClient.new()
+	_relay.name = "RelayClient"
+	add_child(_relay)
+	_relay.failed.connect( func(reason: String): push_warning("[net] relay host: " + reason))
+	_relay.start_host(url, room_id, P2P_PORT)
+
+
+func _start_relay_join() -> void :
+	var fb: Dictionary = _fallback
+	_fallback = {}
+	if fb.is_empty():
+		return
+	_relay_phase = true
+	var old: = multiplayer.multiplayer_peer
+	if old != null and not (old is OfflineMultiplayerPeer):
+		old.close()
+	multiplayer.multiplayer_peer = null
+	mode = Mode.ONLINE
+	_pending = {"type": "join", "code": str(fb["room"])}
+	p2p_status.emit("Connecting through the relay server ...")
+	_stop_relay()
+	_relay = RelayClient.new()
+	_relay.name = "RelayClient"
+	add_child(_relay)
+	_relay.client_ready.connect(_on_relay_client_ready)
+	_relay.failed.connect(_on_relay_client_failed)
+	_relay.start_client(str(fb["url"]), str(fb["room"]))
+	var my_attempt: int = _attempt
+	get_tree().create_timer(RELAY_TIMEOUT).timeout.connect( func(): _on_relay_timeout(my_attempt))
+
+
+func _on_relay_client_ready(port: int) -> void :
+	if not _relay_phase or mode == Mode.OFFLINE or _connected:
+		return
+	if _open_client("127.0.0.1", port, Mode.ONLINE) != OK:
+		_on_relay_client_failed("enet")
+
+
+func _on_relay_client_failed(_reason: String) -> void :
+	if _connected or mode == Mode.OFFLINE:
+		return
+	leave()
+	connection_failed.emit()
+
+
+func _on_relay_timeout(attempt_id: int) -> void :
+	if attempt_id != _attempt or _connected or mode == Mode.OFFLINE:
+		return
+	leave()
+	connection_failed.emit()
 
 
 func _close_upnp(u: UPNP) -> void :
@@ -607,6 +725,9 @@ func leave() -> void :
 		_close_room_record.call_deferred(room_id_to_close, invite_to_close)
 	_pending = {}
 	_join_code = ""
+	_fallback = {}
+	_relay_phase = false
+	_stop_relay()
 	_attempt += 1
 	mode = Mode.OFFLINE
 	_connected = false
@@ -771,6 +892,11 @@ func _same_lan_subnet(host_lan_ip: String) -> bool:
 func _on_attempt_timeout(attempt_id: int) -> void :
 	if attempt_id != _attempt or _connected or mode == Mode.OFFLINE:
 		return
+	if _relay_phase:
+		return
+	if not _fallback.is_empty():
+		_start_relay_join()
+		return
 	leave()
 	connection_failed.emit()
 
@@ -811,12 +937,17 @@ func _on_connected_ok() -> void :
 
 func _on_connect_fail() -> void :
 	print("[net] connection failed")
+	if not _fallback.is_empty() and not _relay_phase:
+		_start_relay_join()
+		return
 	leave()
 	connection_failed.emit()
 
 
 func _on_server_gone() -> void :
 	if mode == Mode.OFFLINE:
+		return
+	if _relay_phase and not _connected:
 		return
 	leave()
 	disconnected.emit()

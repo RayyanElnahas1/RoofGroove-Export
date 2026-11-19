@@ -2,6 +2,8 @@ extends MarginContainer
 
 
 
+const Layout: = preload("res://scripts/menu_layout.gd")
+
 @export var base_margin: = 16
 
 
@@ -30,5 +32,6 @@ func _apply() -> void :
 			bottom = maxf(0.0, win.y - safe.end.y) * ky
 	add_theme_constant_override("margin_left", int(left) + base_margin)
 	add_theme_constant_override("margin_right", int(right) + base_margin)
-	add_theme_constant_override("margin_top", int(top) + base_margin)
+	var bar_space: = Layout.SPACE if Layout.is_menu_node(self) else 0
+	add_theme_constant_override("margin_top", int(top) + base_margin + bar_space)
 	add_theme_constant_override("margin_bottom", int(bottom) + base_margin)

@@ -6,12 +6,14 @@ extends RefCounted
 
 
 const WorldData: = preload("res://scripts/world_data.gd")
+const StoryState: = preload("res://scripts/story_state.gd")
 const CustomWorld: = preload("res://scripts/custom_world.gd")
 const TRIES: = 3
 
 
 
 static func go(host: Node) -> String:
+	StoryState.active = false
 	if Network.room_mode == "pvp":
 		host.get_tree().change_scene_to_file("res://sence/pvp_arena.tscn")
 		return ""
@@ -23,8 +25,8 @@ static func go(host: Node) -> String:
 			Network.teleported_run = false
 			CustomWorld.play(host.get_tree(), rw, "Race Track", "res://sence/main_menu.tscn", false, true)
 		else:
-				host.get_tree().change_scene_to_file("res://sence/checkpoint_selector.tscn")
-			return ""
+			host.get_tree().change_scene_to_file("res://sence/checkpoint_selector.tscn")
+		return ""
 	if Network.room_world == Network.BUILTIN_ENDLESS_WORLD or Network.room_world == Network.BUILTIN_CLASSIC_WORLD:
 		if race:
 			return "Choose a published world with a finish line for race mode."

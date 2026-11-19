@@ -5,6 +5,9 @@ extends Control
 const UI: = preload("res://scripts/ui_kit.gd")
 const PAGE_SIZE: = 12
 const Abilities: = preload("res://scripts/skin_abilities.gd")
+const Fx: = preload("res://scripts/ui_fx.gd")
+
+var _animate_cards: = true
 
 var _tokens_label: Label
 var _status: Label
@@ -26,11 +29,11 @@ func _ready() -> void :
 	var center: = CenterContainer.new()
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.offset_top = 60.0
+	center.offset_top = 88.0
 
 	var vp: = get_viewport_rect().size
 	var root: = VBoxContainer.new()
-	root.custom_minimum_size = Vector2(minf(vp.x - 40.0, 680.0), vp.y - 110.0)
+	root.custom_minimum_size = Vector2(minf(vp.x - 40.0, 680.0), vp.y - 140.0)
 	root.add_theme_constant_override("separation", 10)
 	center.add_child(root)
 
@@ -124,6 +127,7 @@ func _page_count() -> int:
 
 func _go_page(d: int) -> void :
 	_page = clampi(_page + d, 0, _page_count() - 1)
+	_animate_cards = true
 	_refresh()
 
 
@@ -134,7 +138,11 @@ func _refresh(_id: Variant = null) -> void :
 	var ids: = _ordered_ids()
 	_page = clampi(_page, 0, _page_count() - 1)
 	for k in range(_page * PAGE_SIZE, mini(ids.size(), (_page + 1) * PAGE_SIZE)):
-		_grid.add_child(_make_card(ids[k]))
+		var card: = _make_card(ids[k])
+		_grid.add_child(card)
+		if _animate_cards:
+			Fx.fade_in(card, minf(float(k - _page * PAGE_SIZE) * 0.03, 0.3), 0.25)
+	_animate_cards = false
 	_page_label.text = "%d / %d" % [_page + 1, _page_count()]
 	_prev_btn.disabled = _page <= 0
 	_next_btn.disabled = _page >= _page_count() - 1
