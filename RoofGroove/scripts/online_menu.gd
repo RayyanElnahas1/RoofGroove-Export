@@ -99,7 +99,7 @@ func _build_main(root: Container) -> void :
 	_main.add_child(_label("PLAY OVER INTERNET", 14))
 	_main.add_child(_btn("CREATE ROOM", _on_create_room))
 	_code_edit = _edit("ROOM CODE", "")
-	_code_edit.max_length = 14
+	_code_edit.max_length = 24
 	_main.add_child(_code_edit)
 	_main.add_child(_btn("JOIN ROOM", _on_join_room))
 
@@ -172,7 +172,7 @@ func _on_join_room() -> void :
 	_apply_name()
 	var code: = Network.normalize_code(_code_edit.text)
 	if not Network._valid_invite_code(code):
-		_set_status(tr("Room code must be 4 to 14 letters or numbers"))
+		_set_status(tr("Room code must be 1 to 24 letters or numbers"))
 		return
 	var err: = Network.join_online_room(code)
 	if err == OK:

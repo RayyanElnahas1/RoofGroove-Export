@@ -1,5 +1,7 @@
 # سيرفر Relay للأونلاين (يخلّي اللعب يشتغل من أي راوتر وأي دولة)
 
+> **الأسهل والمجاني فعلاً:** استخدم `relay_cloudflare/` (Cloudflare Workers) بدل Render. الملف ده لمن يفضّل استضافة تانية.
+
 السيرفر ده بيمرّر حزم اللعبة بين اللاعبين. كل لاعب (والمضيف) بيتصل **للخارج** بس، فمفيش Port Forwarding
 ولا UPnP ولا مشكلة CGNAT. السيرفر مش بيقرأ بيانات اللعبة.
 
@@ -17,7 +19,7 @@
 1. Firebase Console ثم Firestore ثم `Start collection` باسم `config`.
 2. Document ID: `relay`، وضيف حقل `url` نوعه string وقيمته `wss://roofgroove-relay.onrender.com`
    (لاحظ `wss://` بدل `https://`).
-3. انشر `FIRESTORE_1_1_3_RULES.txt` من جديد (فيه قاعدة قراءة `config`).
+3. انشر `FIRESTORE_1_1_4_RULES.txt` من جديد (فيه قاعدة قراءة `config`).
 
 بدل Render ممكن أي استضافة بتدعم WebSocket (Fly.io، Railway، VPS، ...):
 `pip install -r requirements.txt && PORT=8080 python server.py`

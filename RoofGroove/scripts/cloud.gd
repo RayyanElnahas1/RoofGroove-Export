@@ -215,6 +215,25 @@ func fetch_leaderboard() -> void :
 	leaderboard_ready.emit(r["ok"], entries)
 
 
+func fetch_messages_for(target_id: String) -> Array:
+	var query: = {"structuredQuery": {
+		"from": [{"collectionId": "inbox_messages"}], 
+		"where": {"fieldFilter": {
+			"field": {"fieldPath": "to_id"}, 
+			"op": "EQUAL", 
+			"value": {"stringValue": target_id}, 
+		}}, 
+		"limit": 30, 
+	}}
+	var r: Dictionary = await _authed(HTTPClient.METHOD_POST, _doc_url("").trim_suffix("/") + ":runQuery", JSON.stringify(query))
+	var out: Array = []
+	if r["ok"] and r["data"] is Array:
+		for item in r["data"]:
+			if item is Dictionary and item.has("document"):
+				out.append(item["document"])
+	return out
+
+
 func search_players(prefix: String, by_id: bool) -> Dictionary:
 	var field_path: String = "player_id" if by_id else "search_name"
 	var needle: String = prefix.strip_edges() if by_id else prefix.strip_edges().to_lower()
@@ -498,10 +517,19 @@ func _firebase_custom_sign_in(custom_token: String, label: String, discord_uid: 
 	var d: Dictionary = r["data"]
 	var new_id_token: String = str(d.get("idToken", ""))
 	var new_refresh_token: String = str(d.get("refreshToken", ""))
-	if discord_uid == "" or new_id_token == "" or new_refresh_token == "":
-		login_failed.emit("Discord or Firebase returned an incomplete sign-in session")
+	# Firebase echoes the uid of the custom token as localId, so a login server that does not send "uid" still works.
+	var final_uid: = discord_uid if discord_uid != "" else str(d.get("localId", ""))
+	if final_uid == "" or new_id_token == "" or new_refresh_token == "":
+		var missing: PackedStringArray = []
+		if final_uid == "":
+			missing.append("uid")
+		if new_id_token == "":
+			missing.append("idToken")
+		if new_refresh_token == "":
+			missing.append("refreshToken")
+		login_failed.emit("Discord or Firebase returned an incomplete sign-in session (missing: %s)" % ", ".join(missing))
 		return
-	uid = discord_uid
+	uid = final_uid
 	email = label
 	id_token = new_id_token
 	refresh_token = new_refresh_token

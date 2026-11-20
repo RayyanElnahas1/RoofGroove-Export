@@ -326,7 +326,7 @@ func normalize_code(code: String) -> String:
 
 
 func _valid_invite_code(code: String) -> bool:
-	if code.length() < 4 or code.length() > 14:
+	if code.length() < 1 or code.length() > 24:
 		return false
 	for ch in code:
 		if not "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".contains(ch):

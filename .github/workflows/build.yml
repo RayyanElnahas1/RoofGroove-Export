@@ -1,6 +1,6 @@
 name: Build RoofGroove
 
-# يشتغل لوحده لما تعمل tag جديد زي v1.1.3، أو تدوس "Run workflow" بإيدك من تبويب Actions
+# يشتغل لوحده لما تعمل tag جديد زي v1.1.4، أو تدوس "Run workflow" بإيدك من تبويب Actions
 on:
   push:
     tags: ["v*"]

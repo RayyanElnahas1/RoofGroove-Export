@@ -16,7 +16,7 @@ const T: = {
 	"Creating room ...": ["جارٍ إنشاء الغرفة ...", "Création du salon ..."], 
 	"Invalid room code": ["كود الغرفة غير صحيح", "Code du salon invalide"], 
 	"Room code is 11 letters and numbers": ["كود الغرفة من 11 حرفاً ورقماً", "Le code du salon comporte 11 lettres et chiffres"], 
-	"Room code must be 4 to 14 letters or numbers": ["كود الغرفة لازم يكون من 4 إلى 14 حرف أو رقم", "Le code doit contenir de 4 à 14 lettres ou chiffres"],
+	"Room code must be 1 to 24 letters or numbers": ["كود الغرفة لازم يكون من 1 إلى 24 حرف أو رقم", "Le code doit contenir de 1 à 24 lettres ou chiffres"],
 	"Sign in to your account before hosting an online room": ["سجّل الدخول لحسابك قبل استضافة غرفة أونلاين", "Connectez-vous avant d'héberger un salon en ligne"],
 	"Looking up room code ...": ["جارٍ البحث عن كود الغرفة ...", "Recherche du code du salon ..."],
 	"No active room has this invite code": ["مفيش غرفة شغالة بالكود ده", "Aucun salon actif ne correspond à ce code"],

@@ -14,8 +14,8 @@ extends RefCounted
 
 
 
-const VERSION: = "1.1.3"
-const BUILD: = 14
+const VERSION: = "1.1.4"
+const BUILD: = 15
 
 
 

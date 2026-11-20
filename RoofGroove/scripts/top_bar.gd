@@ -46,7 +46,7 @@ func _build() -> void :
 	style.content_margin_bottom = 10
 	_bar.add_theme_stylebox_override("panel", style)
 	add_child(_bar)
-	_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE)
 	_bar.custom_minimum_size = Vector2(0, Layout.BAR_HEIGHT)
 
 	var row: = HBoxContainer.new()
@@ -171,6 +171,8 @@ func _layout() -> void :
 		var safe: = Rect2(DisplayServer.get_display_safe_area())
 		if win.y > 0.0:
 			top = maxf(0.0, safe.position.y) * vp.y / win.y
+	_bar.offset_left = 0.0
+	_bar.offset_right = 0.0
 	_bar.offset_top = top
 	_bar.offset_bottom = top + Layout.BAR_HEIGHT
 

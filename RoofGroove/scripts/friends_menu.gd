@@ -145,7 +145,7 @@ func _counts() -> Dictionary:
 		if str(r.get("status", "")) == "pending":
 			pending += 1
 	var total: int = FriendsSystem.friends.size()
-	return {"all": total, "online": online, "offline": total - online, "requests": pending}
+	return {"all": total, "online": online, "offline": total - online, "requests": pending + FriendsSystem.inbox_unread}
 
 
 func _update_tab_titles() -> void :
@@ -429,6 +429,7 @@ func _render_search_results() -> void :
 
 
 func _draw_requests_tab() -> void :
+	FriendsSystem.inbox_unread = 0
 	var index: = 0
 	_add_in(UI.label(tr("REQUESTS SENT TO YOU"), 17, GOLD), index)
 	index += 1
@@ -514,8 +515,8 @@ func _search() -> void :
 	var text: String = _search_input.text.strip_edges()
 	_search_text = text
 	_search_by_id = _search_kind.selected == 1
-	if text.length() < 2:
-		_say(tr("Enter at least 2 characters."))
+	if text == "":
+		_say(tr("Type a name or ID"))
 		return
 	if not _signed_in():
 		_say(tr("Sign in to search for players."))

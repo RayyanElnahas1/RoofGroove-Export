@@ -28,6 +28,9 @@ var incoming_requests: Array = []
 var outgoing_requests: Array = []
 var inbox_events: Array = []
 var seen_request_events: Array = []
+var seen_messages: Array = []
+var inbox_unread: = 0
+var _refreshing_messages: = false
 var player_id: = ""
 var profile_letter: String = "A"
 var profile_color: int = 0
@@ -64,6 +67,7 @@ func _process(delta: float) -> void:
 		_request_poll_elapsed = 0.0
 		refresh_requests()
 		refresh_all()
+		refresh_messages()
 
 
 
@@ -248,7 +252,46 @@ func search_players(query: String, by_id: bool) -> Array:
 		if not by_id and not str(card.get("name", "")).to_lower().begins_with(query.strip_edges().to_lower()):
 			continue
 		out.append(card)
+	if by_id:
+		var wanted: = query.strip_edges()
+		out.sort_custom( func(a, b): return str(a.get("player_id", "")) == wanted and str(b.get("player_id", "")) != wanted)
 	return out
+
+
+## Messages written by the game admin in Firestore (collection inbox_messages) appear in the inbox.
+## Fields: to_id (the player's ID, or "all"), text, and optionally time (unix seconds).
+func refresh_messages() -> void :
+	var c: Node = Network.cloud
+	if c == null or not c.is_signed_in() or player_id == "" or _refreshing_messages:
+		return
+	_refreshing_messages = true
+	var docs: Array = []
+	docs.append_array(await c.fetch_messages_for(player_id))
+	docs.append_array(await c.fetch_messages_for("all"))
+	_refreshing_messages = false
+	var changed: = false
+	for doc in docs:
+		var message_id: String = str(doc.get("name", "")).get_file()
+		if message_id == "" or seen_messages.has(message_id):
+			continue
+		seen_messages.append(message_id)
+		var fields: Dictionary = doc.get("fields", {})
+		var text: String = str(_field(fields, "text", "")).strip_edges()
+		if text == "":
+			continue
+		var stamp: int = int(_field(fields, "time", 0))
+		if stamp <= 0:
+			stamp = int(Time.get_unix_time_from_system())
+		inbox_events.push_front({"text": text, "time": stamp})
+		inbox_unread += 1
+		changed = true
+	if seen_messages.size() > 300:
+		seen_messages = seen_messages.slice(seen_messages.size() - 300)
+	if changed:
+		inbox_events.sort_custom( func(a, b): return int(a.get("time", 0)) > int(b.get("time", 0)))
+		inbox_events = inbox_events.slice(0, 30)
+		_save()
+		requests_updated.emit()
 
 
 func send_friend_request(target: Dictionary) -> Dictionary:
@@ -574,6 +617,7 @@ func _load() -> void :
 	_badge_initialized = bool(cfg.get_value("profile", "badge_initialized", false))
 	inbox_events = Array(cfg.get_value("profile", "inbox", []))
 	seen_request_events = Array(cfg.get_value("profile", "seen_request_events", []))
+	seen_messages = Array(cfg.get_value("profile", "seen_messages", []))
 	if cfg.has_section("friends"):
 		for fid in cfg.get_section_keys("friends"):
 			var data: Variant = cfg.get_value("friends", fid, {})
@@ -591,6 +635,7 @@ func _save() -> void :
 	cfg.set_value("profile", "badge_initialized", _badge_initialized)
 	cfg.set_value("profile", "inbox", inbox_events)
 	cfg.set_value("profile", "seen_request_events", seen_request_events)
+	cfg.set_value("profile", "seen_messages", seen_messages)
 	for fid in friends:
 		cfg.set_value("friends", fid, friends[fid])
 	cfg.save(FRIENDS_FILE)
