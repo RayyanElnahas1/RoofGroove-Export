@@ -114,6 +114,7 @@ var _tip: Node
 var _ally_t: = 0.0
 var _explain_cd: = 0.0
 var _dialog_open: = false
+var _arena_dismissed: Dictionary = {}
 var _arena_open: = false
 var _arena_t: = 0.0
 var _last_story_push: = -100000
@@ -755,6 +756,9 @@ func _story_arena_tick(delta: float) -> void :
 	_arena_t = 0.0
 	for a in ARENAS:
 		if _cp >= int(a["cp"]) and not StoryState.has_seen(str(a["id"])):
+			# The player left this arena on purpose: ask again only at the next checkpoint.
+			if int(_arena_dismissed.get(str(a["id"]), -1)) == _cp:
+				continue
 			_open_arena(a)
 			return
 
@@ -775,6 +779,8 @@ func _on_arena_done(won: bool, a: Dictionary, arena: Node) -> void :
 	get_tree().paused = false
 	_dialog_open = false
 	_arena_open = false
+	if not won:
+		_arena_dismissed[str(a["id"])] = _cp
 	if won:
 		StoryState.mark_seen(str(a["id"]))
 		Economy.add_tokens(int(a["tokens"]))

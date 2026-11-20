@@ -79,6 +79,11 @@ var _time: = 0.0
 
 var _stars: Array = []
 
+# hit effects: screen shake + small spark particles
+var _shake: = 0.0
+var _base_pos: = Vector2.ZERO
+var _sparks: Array = []
+
 
 var _view: Node2D
 var _bg: ColorRect
@@ -182,6 +187,7 @@ func _layout() -> void :
 	var s: = minf(vp.x / W, vp.y / H)
 	_view.scale = Vector2(s, s)
 	_view.position = (vp - Vector2(W, H) * s) * 0.5
+	_base_pos = _view.position
 	var d: = clampf(vp.y * 0.2, 56.0, 120.0)
 	var fs: = clampi(int(d * 0.3), 14, 30)
 	var pad: = vp.x * 0.03
@@ -228,6 +234,8 @@ func start() -> void :
 	_p_inv = 0.0
 	_minions.clear()
 	_bullets.clear()
+	_sparks.clear()
+	_shake = 0.0
 	_m_spawned = 0
 	_m_spawn_cd = 1.0
 	_boss_on = false
@@ -333,11 +341,14 @@ func _punch() -> void :
 		if absf(float(m["x"]) - fx) < 22.0 and absf(float(m["y"]) - _py) < 30.0:
 			m["hp"] = float(m["hp"]) - 12.0
 			m["flash"] = 0.15
+			_spawn_sparks(float(m["x"]), float(m["y"]) - 10.0, Color(1.0, 0.95, 0.6), 6)
 			m["x"] = float(m["x"]) + _p_face * 8.0
 	if _boss_on and _phase == Phase.BOSS:
 		if absf(_bx - fx) < 26.0 and absf(_by - _py) < 34.0:
 			_bhp -= 8.0
 			_b_flash = 0.15
+			_shake = maxf(_shake, 0.12)
+			_spawn_sparks(_bx, _by - 20.0, Color(1.0, 0.95, 0.6), 8)
 			_bx += _p_face * 6.0
 
 
@@ -347,6 +358,8 @@ func _hurt_player(dmg: float) -> void :
 	_p_hp -= dmg
 	_p_inv = 0.9
 	_p_flash = 0.2
+	_shake = maxf(_shake, 0.25)
+	_spawn_sparks(_px, _py - 12.0, Color(1.0, 0.4, 0.4), 10)
 	GameAudio.play_sfx("hurt")
 	if _p_hp <= 0.0:
 		_p_hp = 0.0
@@ -393,6 +406,9 @@ func _process(delta: float) -> void :
 			if _bhp <= 0.0:
 				_bhp = 0.0
 				_bullets.clear()
+				_shake = 0.6
+				_spawn_sparks(_bx, _by - 20.0, Color(1.0, 0.8, 0.3), 40)
+				_spawn_sparks(_bx, _by - 20.0, Color(1.0, 0.4, 0.3), 24)
 				_set_phase(Phase.WON)
 		Phase.WON:
 			_player_step(dt)
@@ -402,6 +418,12 @@ func _process(delta: float) -> void :
 			if _phase_t > 1.8:
 				start()
 	_update_hud()
+	_sparks_step(dt)
+	_shake = maxf(_shake - dt, 0.0)
+	if _shake > 0.0:
+		_view.position = _base_pos + Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake * 18.0 * _view.scale.x
+	else:
+		_view.position = _base_pos
 	_view.queue_redraw()
 
 
@@ -448,6 +470,7 @@ func _minions_step(dt: float) -> void :
 		var m: Dictionary = _minions[i]
 		if float(m["hp"]) <= 0.0:
 			GameAudio.play_sfx("explosion")
+			_spawn_sparks(float(m["x"]), float(m["y"]) - 10.0, Color(1.0, 0.7, 0.2), 14)
 			continue
 		m["flash"] = maxf(float(m["flash"]) - dt, 0.0)
 		m["t"] = float(m["t"]) + dt
@@ -485,6 +508,7 @@ func _bullets_step(dt: float) -> void :
 			var m: Dictionary = _minions[j]
 			if absf(float(m["x"]) - bx) < 10.0 and absf(float(m["y"]) - 12.0 - by) < 16.0:
 				m["hp"] = float(m["hp"]) - 20.0
+				_spawn_sparks(bx, by, Color(1.0, 0.9, 0.4), 5)
 				used = true
 				break
 		if not used and _boss_on and _phase == Phase.BOSS:
@@ -498,6 +522,8 @@ func _bullets_step(dt: float) -> void :
 			if absf(_bx - bx) < 15.0 and absf(_by - 18.0 - by) < 22.0:
 				_bhp -= BULLET_DMG
 				_b_flash = 0.15
+				_shake = maxf(_shake, 0.15)
+				_spawn_sparks(bx, by, Color(1.0, 0.9, 0.4), 8)
 				GameAudio.play_sfx("hurt")
 				used = true
 		if not used:
@@ -545,6 +571,29 @@ func _update_hud() -> void :
 			_lbl_ammo.text = _s("OUT OF AMMO - PUNCH!", "الطلقات خلصت - اضرب بإيدك!", "PLUS DE BALLES - FRAPPE !")
 	else:
 		_lbl_ammo.text = ""
+
+
+func _spawn_sparks(x: float, y: float, col: Color, n: int = 8) -> void :
+	for i in n:
+		var a: = randf() * TAU
+		var sp: = randf_range(40.0, 140.0)
+		_sparks.append({"x": x, "y": y, "vx": cos(a) * sp, "vy": sin(a) * sp - 40.0, "life": randf_range(0.25, 0.5), "col": col})
+	if _sparks.size() > 160:
+		_sparks = _sparks.slice(_sparks.size() - 160)
+
+
+func _sparks_step(dt: float) -> void :
+	var keep: Array = []
+	for i in _sparks.size():
+		var s: Dictionary = _sparks[i]
+		s["life"] = float(s["life"]) - dt
+		if float(s["life"]) <= 0.0:
+			continue
+		s["vy"] = float(s["vy"]) + 300.0 * dt
+		s["x"] = float(s["x"]) + float(s["vx"]) * dt
+		s["y"] = float(s["y"]) + float(s["vy"]) * dt
+		keep.append(s)
+	_sparks = keep
 
 
 func _finish(won: bool) -> void :
@@ -602,6 +651,12 @@ func _on_view_draw() -> void :
 		var dir: = float(b["dir"])
 		v.draw_rect(Rect2(bx - 4.0, float(b["y"]) - 1.5, 8.0, 3.0), Color(1.0, 0.92, 0.35))
 		v.draw_rect(Rect2(bx - 4.0 - dir * 4.0 - (3.0 if dir > 0.0 else 0.0), float(b["y"]) - 1.0, 3.0, 2.0), Color(1.0, 0.5, 0.1))
+
+	for i in _sparks.size():
+		var sp: Dictionary = _sparks[i]
+		var sc: Color = sp["col"]
+		sc.a = clampf(float(sp["life"]) * 3.0, 0.0, 1.0)
+		v.draw_rect(Rect2(float(sp["x"]) - 1.5, float(sp["y"]) - 1.5, 3.0, 3.0), sc)
 
 	_draw_bar(v, Rect2(10, 24, 150, 8), _p_hp / PLAYER_MAX, Color(0.3, 0.9, 0.4))
 	if _boss_on:

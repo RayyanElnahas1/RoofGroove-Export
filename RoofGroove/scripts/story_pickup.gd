@@ -5,6 +5,7 @@ extends Node2D
 signal collected(kind: String)
 
 const FX: = preload("res://scripts/story_effects.gd")
+const UIFx: = preload("res://scripts/ui_fx.gd")
 
 const COLORS: = {
 	"jump": Color(1.0, 0.82, 0.25), "speed": Color(0.24, 0.86, 0.52), "float": Color(0.5, 0.9, 1.0), 
@@ -37,6 +38,7 @@ func _process(delta: float) -> void :
 		FX.apply(kind)
 		GameAudio.play_sfx("power_up" if bool(FX.DEFS[kind]["good"]) else "hurt")
 		collected.emit(kind)
+		UIFx.burst(get_parent(), global_position, COLORS.get(kind, Color.WHITE), 16, 110.0)
 		queue_free()
 
 

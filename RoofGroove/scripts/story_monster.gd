@@ -10,6 +10,12 @@ extends Node2D
 const StoryStateScript: = preload("res://scripts/story_state.gd")
 
 const StoryCheats: = preload("res://scripts/story_cheats.gd")
+const UIFx: = preload("res://scripts/ui_fx.gd")
+
+const POP_COLORS: = {
+	"slime": Color(0.62, 0.4, 0.9), "bat": Color(0.55, 0.4, 0.8), "thorn": Color(0.8, 0.84, 0.92), 
+	"charger": Color(0.95, 0.35, 0.3), "jumper": Color(0.45, 0.9, 0.4), 
+}
 
 static var shield_ready: = false
 static var dying: = false
@@ -142,10 +148,13 @@ func _hit_player(p: Node2D) -> void :
 	if p.has_method("lock_input"):
 		p.call("lock_input")
 	var tree: = get_tree()
+	var scene_at_death: Node = tree.current_scene
 	tree.create_timer(0.5).timeout.connect( func() -> void :
 		dying = false
 		Engine.time_scale = 1.0
-		tree.reload_current_scene())
+		# Only restart if the player is still in the same level (not already back in a menu).
+		if tree.current_scene == scene_at_death:
+			tree.reload_current_scene())
 
 
 func kill(force: bool = false) -> void :
@@ -153,6 +162,7 @@ func kill(force: bool = false) -> void :
 		return
 	dead = true
 	remove_from_group("monsters")
+	UIFx.burst(get_parent(), global_position, POP_COLORS.get(kind, Color.WHITE), 14)
 	var tw: = create_tween()
 	tw.tween_property(self, "scale", Vector2(1.5, 0.1), 0.18)
 	tw.parallel().tween_property(self, "modulate:a", 0.0, 0.18)

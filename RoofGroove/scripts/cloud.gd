@@ -19,6 +19,8 @@ const UNBAN_CHECK_EVERY: = 20.0
 const SAVE_FILE: = "user://cloud.cfg"
 const FORM: = ["Content-Type: application/x-www-form-urlencoded"]
 const JSON_H: = ["Content-Type: application/json"]
+const DISCORD_FORM: = ["Content-Type: application/x-www-form-urlencoded", "User-Agent: DiscordBot (https://roofgroove-discord-auth.vercel.app, 1.0)"]
+const DISCORD_JSON: = ["Content-Type: application/json", "User-Agent: DiscordBot (https://roofgroove-discord-auth.vercel.app, 1.0)"]
 const SYNC_EVERY: = 60.0
 const LOOPBACK_PORTS: = [53682, 53683, 53684, 53685]
 const LOOPBACK_TIMEOUT: = 300.0
@@ -116,7 +118,7 @@ func sign_out() -> void :
 
 
 func google_loopback_ready() -> bool:
-	return _real(Cfg.GOOGLE_DESKTOP_CLIENT_ID) and _real(Cfg.GOOGLE_DESKTOP_CLIENT_SECRET)
+	return _real(Cfg.GOOGLE_DESKTOP_CLIENT_ID) and (_real(Cfg.GOOGLE_DESKTOP_CLIENT_SECRET) or _real(Cfg.GOOGLE_EXCHANGE_URL))
 
 
 func discord_ready() -> bool:
@@ -447,11 +449,17 @@ func _login_google_loopback() -> void :
 		login_failed.emit("denied")
 		return
 	login_status.emit("Signing in ...")
-	var t: Dictionary = await _http(HTTPClient.METHOD_POST, "https://oauth2.googleapis.com/token", FORM, _form({
-		"client_id": Cfg.GOOGLE_DESKTOP_CLIENT_ID, "client_secret": Cfg.GOOGLE_DESKTOP_CLIENT_SECRET, 
-		"code": str(params["code"]), "code_verifier": verifier, "redirect_uri": redirect, "grant_type": "authorization_code"}))
+	var t: Dictionary
+	if _real(Cfg.GOOGLE_DESKTOP_CLIENT_SECRET):
+		t = await _http(HTTPClient.METHOD_POST, "https://oauth2.googleapis.com/token", FORM, _form({
+			"client_id": Cfg.GOOGLE_DESKTOP_CLIENT_ID, "client_secret": Cfg.GOOGLE_DESKTOP_CLIENT_SECRET, 
+			"code": str(params["code"]), "code_verifier": verifier, "redirect_uri": redirect, "grant_type": "authorization_code"}))
+	else:
+		# The secret stays on the server: it swaps the code for an id_token for us.
+		t = await _http(HTTPClient.METHOD_POST, Cfg.GOOGLE_EXCHANGE_URL, JSON_H, JSON.stringify({
+			"code": str(params["code"]), "code_verifier": verifier, "redirect_uri": redirect}))
 	if not t["ok"] or not (t["data"] is Dictionary):
-		login_failed.emit(_error_text(t))
+		login_failed.emit("Google: " + _error_text(t))
 		return
 	await _firebase_sign_in(str((t["data"] as Dictionary).get("id_token", "")))
 
@@ -483,16 +491,21 @@ func _login_discord() -> void :
 		login_failed.emit("denied")
 		return
 	login_status.emit("Signing in ...")
-	var t: Dictionary = await _http(HTTPClient.METHOD_POST, "https://discord.com/api/oauth2/token", FORM, _form({
+	var t: Dictionary = await _http(HTTPClient.METHOD_POST, "https://discord.com/api/oauth2/token", DISCORD_FORM, _form({
 		"client_id": Cfg.DISCORD_CLIENT_ID, "grant_type": "authorization_code", "code": str(params["code"]), 
 		"redirect_uri": redirect, "code_verifier": verifier}))
 	if not t["ok"] or not (t["data"] is Dictionary) or str((t["data"] as Dictionary).get("access_token", "")) == "":
-		login_failed.emit(_error_text(t))
+		var why: = _error_text(t)
+		if "invalid_client" in why:
+			why += " (Discord Developer Portal > OAuth2: turn on Public Client)"
+		elif "redirect" in why.to_lower():
+			why += " (add http://127.0.0.1:53682/callback ... 53685 to Discord Redirects)"
+		login_failed.emit("Discord: " + why)
 		return
-	var f: Dictionary = await _http(HTTPClient.METHOD_POST, Cfg.DISCORD_LOGIN_URL, JSON_H, 
+	var f: Dictionary = await _http(HTTPClient.METHOD_POST, Cfg.DISCORD_LOGIN_URL, DISCORD_JSON, 
 		JSON.stringify({"access_token": str((t["data"] as Dictionary)["access_token"])}))
 	if not f["ok"] or not (f["data"] is Dictionary) or str((f["data"] as Dictionary).get("token", "")) == "":
-		login_failed.emit(_error_text(f))
+		login_failed.emit("Discord login server: " + _error_text(f))
 		return
 	var fd: Dictionary = f["data"]
 	await _firebase_custom_sign_in(

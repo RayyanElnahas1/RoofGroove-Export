@@ -1,14 +1,25 @@
 extends Node
 
 const UI := preload("res://scripts/ui_kit.gd")
+const IconButton := preload("res://scripts/hud_icon_button.gd")
 const FONT: Font = preload("res://fonts/PixelOperator8.ttf")
 const MAX_VISIBLE_MESSAGES := 8
+
+# ---- Look & position of the two round buttons (change these to restyle them) -------------------
+const BTN_SIZE := 46.0          # diameter of each round button
+const BTN_GAP := 8.0            # space between the mic and the chat button
+const TOOLBAR_RIGHT := 70.0     # distance from the right edge of the screen
+const TOOLBAR_TOP := 58.0       # distance from the top of the screen
+const TOAST_SECONDS := 1.8      # how long the small mic/chat message stays visible
+# -------------------------------------------------------------------------------------------------
 
 var _panel: PanelContainer
 var _feed: Label
 var _entry: LineEdit
-var _status: Label
-var _talk_button: Button
+var _toast: Label
+var _mic_button: IconButton
+var _chat_button: IconButton
+var _toast_tween: Tween
 var _messages: Array[String] = []
 
 
@@ -21,8 +32,22 @@ func _ready() -> void:
 		Network.chat_received.connect(_on_chat_received)
 	if not VoiceChat.status_changed.is_connected(_on_voice_status):
 		VoiceChat.status_changed.connect(_on_voice_status)
+	if not VoiceChat.mic_state_changed.is_connected(_on_mic_state):
+		VoiceChat.mic_state_changed.connect(_on_mic_state)
 	if not Network.disconnected.is_connected(_on_disconnected):
 		Network.disconnected.connect(_on_disconnected)
+	_on_mic_state(VoiceChat.is_mic_on())
+
+
+func _exit_tree() -> void:
+	if VoiceChat.status_changed.is_connected(_on_voice_status):
+		VoiceChat.status_changed.disconnect(_on_voice_status)
+	if VoiceChat.mic_state_changed.is_connected(_on_mic_state):
+		VoiceChat.mic_state_changed.disconnect(_on_mic_state)
+	if Network.chat_received.is_connected(_on_chat_received):
+		Network.chat_received.disconnect(_on_chat_received)
+	if Network.disconnected.is_connected(_on_disconnected):
+		Network.disconnected.disconnect(_on_disconnected)
 
 
 func _build_overlay() -> void:
@@ -34,43 +59,44 @@ func _build_overlay() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
 
+	# Two small round buttons: microphone (stays on / stays off) and chat.
 	var toolbar := HBoxContainer.new()
 	toolbar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	toolbar.offset_left = -318.0
-	toolbar.offset_right = -70.0
-	toolbar.offset_top = 58.0
-	toolbar.offset_bottom = 104.0
-	toolbar.add_theme_constant_override("separation", 8)
+	toolbar.offset_right = -TOOLBAR_RIGHT
+	toolbar.offset_left = -(TOOLBAR_RIGHT + BTN_SIZE * 2.0 + BTN_GAP)
+	toolbar.offset_top = TOOLBAR_TOP
+	toolbar.offset_bottom = TOOLBAR_TOP + BTN_SIZE
+	toolbar.add_theme_constant_override("separation", int(BTN_GAP))
+	toolbar.alignment = BoxContainer.ALIGNMENT_END
 	root.add_child(toolbar)
 
-	var chat_button := UI.button("CHAT", 14, 44.0)
-	chat_button.custom_minimum_size = Vector2(78, 44)
-	chat_button.focus_mode = Control.FOCUS_NONE
-	chat_button.pressed.connect(_toggle_chat)
-	toolbar.add_child(chat_button)
+	_mic_button = IconButton.new("mic", BTN_SIZE)
+	_mic_button.pressed.connect(func() -> void: VoiceChat.toggle_mic())
+	toolbar.add_child(_mic_button)
 
-	_talk_button = UI.button("HOLD TO TALK (V)", 12, 44.0)
-	_talk_button.custom_minimum_size = Vector2(160, 44)
-	_talk_button.focus_mode = Control.FOCUS_NONE
-	_talk_button.button_down.connect(func() -> void: VoiceChat.push_to_talk(true))
-	_talk_button.button_up.connect(func() -> void: VoiceChat.push_to_talk(false))
-	toolbar.add_child(_talk_button)
+	_chat_button = IconButton.new("chat", BTN_SIZE)
+	_chat_button.pressed.connect(_toggle_chat)
+	toolbar.add_child(_chat_button)
 
-	_status = UI.label("MIC OFF", 11, Color(0.86, 0.87, 0.93), 240.0)
-	_status.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_status.offset_left = -310.0
-	_status.offset_right = -12.0
-	_status.offset_top = 106.0
-	_status.offset_bottom = 128.0
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	root.add_child(_status)
+	# Small message under the buttons ("MIC ON", "MIC OFF", new chat...). It fades by itself.
+	_toast = UI.label("", 11, Color(0.86, 0.87, 0.93), 240.0)
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_toast.offset_left = -(TOOLBAR_RIGHT + 240.0)
+	_toast.offset_right = -TOOLBAR_RIGHT
+	_toast.offset_top = TOOLBAR_TOP + BTN_SIZE + 4.0
+	_toast.offset_bottom = TOOLBAR_TOP + BTN_SIZE + 26.0
+	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.modulate.a = 0.0
+	root.add_child(_toast)
 
+	var panel_top: float = TOOLBAR_TOP + BTN_SIZE + 30.0
 	_panel = PanelContainer.new()
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_panel.offset_left = -322.0
+	_panel.offset_left = -(TOOLBAR_RIGHT + 252.0)
 	_panel.offset_right = -12.0
-	_panel.offset_top = 132.0
-	_panel.offset_bottom = 404.0
+	_panel.offset_top = panel_top
+	_panel.offset_bottom = panel_top + 272.0
 	_panel.custom_minimum_size = Vector2(300, 250)
 	_panel.visible = false
 	var panel_style := StyleBoxFlat.new()
@@ -90,10 +116,10 @@ func _build_overlay() -> void:
 	margin.add_child(column)
 	var heading_row := HBoxContainer.new()
 	column.add_child(heading_row)
-	var heading := UI.label("CHAT", 16, Color(1.0, 0.84, 0.37))
+	var heading := UI.label(tr("CHAT"), 16, Color(1.0, 0.84, 0.37))
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading_row.add_child(heading)
-	var close_button := UI.button("CLOSE", 10, 32.0)
+	var close_button := UI.button(tr("CLOSE"), 10, 32.0)
 	close_button.pressed.connect(_toggle_chat)
 	heading_row.add_child(close_button)
 
@@ -120,14 +146,16 @@ func _build_overlay() -> void:
 	_entry.add_theme_font_size_override("font_size", 13)
 	_entry.text_submitted.connect(_send_message)
 	input_row.add_child(_entry)
-	var send_button := UI.button("SEND", 11, 38.0)
+	var send_button := UI.button(tr("SEND"), 11, 38.0)
 	send_button.pressed.connect(func() -> void: _send_message(_entry.text))
 	input_row.add_child(send_button)
 
 
 func _toggle_chat() -> void:
 	_panel.visible = not _panel.visible
+	_chat_button.active = _panel.visible
 	if _panel.visible:
+		_chat_button.badge = false
 		_entry.grab_focus()
 	else:
 		_entry.release_focus()
@@ -142,28 +170,43 @@ func _send_message(raw: String) -> void:
 	_entry.release_focus()
 
 
-func _on_chat_received(peer_id: int, player_name: String, message: String) -> void:
+func _on_chat_received(_peer_id: int, player_name: String, message: String) -> void:
 	_messages.append("%s: %s" % [player_name.left(Network.NAME_MAX), message.left(Network.CHAT_MAX_CHARS)])
 	while _messages.size() > MAX_VISIBLE_MESSAGES:
 		_messages.pop_front()
 	_feed.text = "\n".join(_messages)
 	if not _panel.visible:
-		_status.text = tr("CHAT") + "  •  " + player_name.left(Network.NAME_MAX)
+		_chat_button.badge = true
+		_show_toast(tr("CHAT") + "  •  " + player_name.left(Network.NAME_MAX))
 
 
 func _on_voice_status(key: String) -> void:
-	_status.text = tr(key)
+	_show_toast(tr(key))
+
+
+func _on_mic_state(on: bool) -> void:
+	if _mic_button != null:
+		_mic_button.active = on
+
+
+func _show_toast(text: String) -> void:
+	if _toast == null:
+		return
+	_toast.text = text
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast.modulate.a = 1.0
+	_toast_tween = create_tween()
+	_toast_tween.tween_interval(TOAST_SECONDS)
+	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.5)
 
 
 func _on_disconnected() -> void:
-	if _talk_button != null:
-		_talk_button.set_pressed_no_signal(false)
 	queue_free()
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.keycode == KEY_V:
-		if event.pressed and not event.echo and (_entry == null or not _entry.has_focus()):
-			VoiceChat.push_to_talk(true)
-		elif not event.pressed:
-			VoiceChat.push_to_talk(false)
+	# Keyboard shortcut: V opens / closes the microphone (same as tapping the button).
+	if event is InputEventKey and event.keycode == KEY_V and event.pressed and not event.echo:
+		if _entry == null or not _entry.has_focus():
+			VoiceChat.toggle_mic()

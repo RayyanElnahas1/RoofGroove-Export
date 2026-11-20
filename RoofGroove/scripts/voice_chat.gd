@@ -1,6 +1,8 @@
 extends Node
 
 signal status_changed(key: String)
+## Fired whenever the microphone really starts or stops transmitting.
+signal mic_state_changed(on: bool)
 
 const SAMPLE_RATE := 16000
 const FRAME_SAMPLES := 320 # 20 ms at 16 kHz
@@ -13,6 +15,11 @@ var _mic_player: AudioStreamPlayer
 var _sending := false
 var _was_in_room := false
 var _outputs: Dictionary = {}
+# The mic is a toggle: the player taps once to open it and once to close it.
+# _mic_wanted is the player's choice; it survives the app going to the background.
+var _mic_wanted := false
+var _waiting_permission := false
+var _permission_deadline := 0
 
 
 func _ready() -> void:
@@ -52,46 +59,87 @@ func _ensure_bus(bus_name: String) -> void:
 	AudioServer.set_bus_send(index, "Master")
 
 
-func push_to_talk(pressed: bool) -> void:
-	if not pressed:
+func is_mic_on() -> bool:
+	return _sending
+
+
+func toggle_mic() -> void:
+	set_mic(not _mic_wanted)
+
+
+func set_mic(on: bool) -> void:
+	if not on:
+		_mic_wanted = false
+		_waiting_permission = false
+		var was_sending := _sending
 		_stop_transmitting()
+		if not was_sending:
+			status_changed.emit("MIC OFF")
 		return
+	_mic_wanted = true
+	_start_transmitting()
+
+
+func _start_transmitting() -> void:
 	if _sending:
 		return
 	if not Network.in_room():
-		status_changed.emit("VOICE REQUIRES A MULTIPLAYER ROOM")
+		_give_up("VOICE REQUIRES A MULTIPLAYER ROOM")
 		return
 	if Network.members.size() > Network.VOICE_MAX_MEMBERS:
-		status_changed.emit("VOICE CHAT SUPPORTS UP TO 16 PLAYERS")
+		_give_up("VOICE CHAT SUPPORTS UP TO 16 PLAYERS")
 		return
 	if OS.has_feature("android") and not OS.get_granted_permissions().has(ANDROID_MIC_PERMISSION):
-		OS.request_permission(ANDROID_MIC_PERMISSION)
-		status_changed.emit("ALLOW MICROPHONE ACCESS, THEN TAP AGAIN")
+		if not _waiting_permission:
+			_waiting_permission = true
+			_permission_deadline = Time.get_ticks_msec() + 60000
+			OS.request_permission(ANDROID_MIC_PERMISSION)
+			status_changed.emit("ALLOW MICROPHONE ACCESS")
 		return
+	_waiting_permission = false
 	_capture.clear_buffer()
 	_mic_player.play()
 	_sending = true
 	_was_in_room = true
-	status_changed.emit("MIC ON - RELEASE TO MUTE")
+	status_changed.emit("MIC ON - TAP TO MUTE")
+	mic_state_changed.emit(true)
+
+
+func _give_up(key: String) -> void:
+	_mic_wanted = false
+	_waiting_permission = false
+	status_changed.emit(key)
+	mic_state_changed.emit(false)
 
 
 func _stop_transmitting() -> void:
+	var was_sending := _sending
 	_sending = false
 	if _mic_player != null and _mic_player.playing:
 		_mic_player.stop()
 	if _capture != null:
 		_capture.clear_buffer()
-	status_changed.emit("MIC OFF")
+	if was_sending:
+		status_changed.emit("MIC OFF")
+		mic_state_changed.emit(false)
 
 
 func _process(_delta: float) -> void:
-	if not Network.in_room() and (_was_in_room or _sending or not _outputs.is_empty()):
+	if not Network.in_room() and (_was_in_room or _sending or _mic_wanted or not _outputs.is_empty()):
 		_was_in_room = false
+		_mic_wanted = false
+		_waiting_permission = false
 		_stop_transmitting()
 		_clear_outputs()
+	if _waiting_permission:
+		if OS.get_granted_permissions().has(ANDROID_MIC_PERMISSION):
+			_start_transmitting()
+		elif Time.get_ticks_msec() > _permission_deadline:
+			_give_up("MICROPHONE PERMISSION DENIED")
 	if not _sending or _capture == null or not _mic_player.playing:
 		return
 	if Network.members.size() > Network.VOICE_MAX_MEMBERS:
+		_mic_wanted = false
 		_stop_transmitting()
 		status_changed.emit("VOICE CHAT SUPPORTS UP TO 16 PLAYERS")
 		return
@@ -168,6 +216,8 @@ func _on_peer_left(peer_id: int) -> void:
 
 func _on_disconnected() -> void:
 	_was_in_room = false
+	_mic_wanted = false
+	_waiting_permission = false
 	_stop_transmitting()
 	_clear_outputs()
 
@@ -178,5 +228,10 @@ func _clear_outputs() -> void:
 
 
 func _notification(what: int) -> void:
+	# The OS does not let apps record in the background: pause the mic and
+	# bring it back by itself if the player had it open.
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_stop_transmitting()
+	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		if _mic_wanted and not _sending and Network.in_room():
+			_start_transmitting()
