@@ -28,10 +28,6 @@ boot_splash/show_image=false
 config/icon="res://branding/icon_512.png"
 config/windows_native_icon="res://branding/icon.ico"
 
-[audio]
-
-driver/enable_input=true
-
 [autoload]
 
 HourlyNotifier="*res://scripts/hourly_notifier.gd"

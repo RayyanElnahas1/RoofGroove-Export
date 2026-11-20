@@ -6,8 +6,6 @@ const GRAVITY = 900
 const TouchSkin: = preload("res://scripts/touch_skin.gd")
 const StoryEffects: = preload("res://scripts/story_effects.gd")
 const SkinAbilities: = preload("res://scripts/skin_abilities.gd")
-const StoryCheats: = preload("res://scripts/story_cheats.gd")
-const StoryState: = preload("res://scripts/story_state.gd")
 
 
 var is_remote: = false
@@ -207,13 +205,13 @@ func _physics_process(delta):
 		_coyote_left = maxf(0.0, _coyote_left - delta)
 	if not input_locked and Input.is_action_just_pressed("ui_up"):
 		if is_on_floor() or _coyote_left > 0.0:
-			velocity.y = JUMP_FORCE * StoryEffects.jump_mult() * float(_ab["jump"]) * _cheat_jump_multiplier()
+			velocity.y = JUMP_FORCE * StoryEffects.jump_mult() * float(_ab["jump"])
 			_coyote_left = 0.0
 			GameAudio.play_sfx("jump")
-			elif _air_jumps_left > 0:
-				_air_jumps_left -= 1
-				velocity.y = JUMP_FORCE * StoryEffects.jump_mult() * float(_ab["jump"]) * float(_ab["air_jump_power"]) * _cheat_jump_multiplier()
-				GameAudio.play_sfx("jump")
+		elif _air_jumps_left > 0:
+			_air_jumps_left -= 1
+			velocity.y = JUMP_FORCE * StoryEffects.jump_mult() * float(_ab["jump"]) * float(_ab["air_jump_power"])
+			GameAudio.play_sfx("jump")
 
 
 	move_and_slide()
@@ -226,7 +224,3 @@ func _physics_process(delta):
 		anim.flip_h = direction < 0
 	else:
 		_play(&"idle")
-
-
-func _cheat_jump_multiplier() -> float:
-	return 1.65 if StoryState.active and StoryCheats.super_jump else 1.0

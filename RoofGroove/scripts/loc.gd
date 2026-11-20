@@ -336,8 +336,6 @@ const T: = {
 	"CHEAT: IMMORTAL OFF": ["عدم الموت: مقفول", "IMMORTEL : DÉSACTIVÉ"], 
 	"CHEAT: BLASTER ON": ["المسدس: شغّال", "BLASTER : ACTIVÉ"], 
 	"CHEAT: BLASTER OFF": ["المسدس: مقفول", "BLASTER : DÉSACTIVÉ"], 
-	"CHEAT: SUPER JUMP ON": ["القفزة الفائقة: شغّالة", "SUPER SAUT : ACTIVÉ"],
-	"CHEAT: SUPER JUMP OFF": ["القفزة الفائقة: مقفولة", "SUPER SAUT : DÉSACTIVÉ"],
 	"STORY MODE": ["طور القصة", "MODE HISTOIRE"], 
 	"WATCH INTRO": ["شاهد المقدمة", "VOIR L'INTRO"], 
 	"SKIP": ["تخطي", "PASSER"], 
