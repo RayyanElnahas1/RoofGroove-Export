@@ -5,7 +5,7 @@ signal status_changed(key: String)
 const SAMPLE_RATE := 16000
 const FRAME_SAMPLES := 320 # 20 ms at 16 kHz
 const FRAME_BYTES := FRAME_SAMPLES * 2
-const SILENCE_GATE := 0.008
+const SILENCE_GATE := 0.003
 const ANDROID_MIC_PERMISSION := "android.permission.RECORD_AUDIO"
 
 var _capture: AudioEffectCapture
@@ -21,7 +21,7 @@ func _ready() -> void:
 	_ensure_bus("VoiceOutput")
 	var capture_bus := AudioServer.get_bus_index("VoiceCapture")
 	_capture = AudioEffectCapture.new()
-	_capture.buffer_length = 0.25
+	_capture.buffer_length = 0.5
 	AudioServer.add_bus_effect(capture_bus, _capture)
 	# Silence local microphone monitoring after the capture tap.
 	var silent_monitor := AudioEffectAmplify.new()
