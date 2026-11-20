@@ -18,3 +18,4 @@ const GOOGLE_DESKTOP_CLIENT_SECRET: = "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"
 # DISCORD_LOGIN_URL is the URL of the Firebase function in firebase_functions/ (see README_AR.md).
 const DISCORD_CLIENT_ID: = "1572027686455349371"
 const DISCORD_LOGIN_URL: = "https://roofgroove-discord-auth.vercel.app/api/discordLogin"
+const DISCORD_LOGIN_URL: = "https://roofgroove-discord-auth.vercel.app/api/discordLogin"
