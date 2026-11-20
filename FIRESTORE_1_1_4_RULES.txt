@@ -42,7 +42,9 @@ service cloud.firestore {
     }
 
     match /config/{doc} {
-      allow read: if request.auth != null;
+      // The relay URL is public routing metadata; guest invite-code joins need to read it.
+      allow get: if doc == "relay" || request.auth != null;
+      allow list: if request.auth != null;
       allow write: if false;
     }
 

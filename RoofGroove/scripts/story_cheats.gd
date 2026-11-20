@@ -12,6 +12,7 @@ const DEFAULT_CODES: = {
 
 static var god: = false
 static var gun: = false
+static var super_jump: = false
 static var codes: Dictionary = {}
 static var _loaded: = false
 
@@ -48,4 +49,7 @@ static func submit(text: String) -> String:
 		"gun":
 			gun = not gun
 			return "CHEAT: BLASTER ON" if gun else "CHEAT: BLASTER OFF"
+		"superjump":
+			super_jump = not super_jump
+			return "CHEAT: SUPER JUMP ON" if super_jump else "CHEAT: SUPER JUMP OFF"
 	return ""

@@ -21,7 +21,7 @@ func _ready() -> void:
 	_ensure_bus("VoiceOutput")
 	var capture_bus := AudioServer.get_bus_index("VoiceCapture")
 	_capture = AudioEffectCapture.new()
-	_capture.buffer_length = 0.25
+	_capture.buffer_length = 0.15
 	AudioServer.add_bus_effect(capture_bus, _capture)
 	# Silence local microphone monitoring after the capture tap.
 	var silent_monitor := AudioEffectAmplify.new()
@@ -52,8 +52,10 @@ func _ensure_bus(bus_name: String) -> void:
 	AudioServer.set_bus_send(index, "Master")
 
 
-func push_to_talk(pressed: bool) -> void:
-	if not pressed:
+func is_mic_enabled() -> bool:
+	return _sending
+func set_mic_enabled(enabled: bool) -> void:
+	if not enabled:
 		_stop_transmitting()
 		return
 	if _sending:
@@ -72,9 +74,10 @@ func push_to_talk(pressed: bool) -> void:
 	_mic_player.play()
 	_sending = true
 	_was_in_room = true
-	status_changed.emit("MIC ON - RELEASE TO MUTE")
-
-
+	status_changed.emit("MIC ON")
+func push_to_talk(pressed: bool) -> void:
+	# Kept for compatibility with any existing callers; the HUD now uses a tap-to-toggle control.
+	set_mic_enabled(pressed)
 func _stop_transmitting() -> void:
 	_sending = false
 	if _mic_player != null and _mic_player.playing:
@@ -99,21 +102,30 @@ func _process(_delta: float) -> void:
 	if mix_rate <= 0:
 		return
 	var input_frames_needed := maxi(1, roundi(float(FRAME_SAMPLES) * float(mix_rate) / float(SAMPLE_RATE)))
-	if _capture.get_frames_available() < input_frames_needed:
+	var available_frames: int = _capture.get_frames_available()
+	if available_frames < input_frames_needed:
 		return
+	# If the game was briefly busy, discard stale capture samples instead of sending delayed speech.
+	if available_frames > input_frames_needed * 2:
+		_capture.get_buffer(available_frames - input_frames_needed)
 	var input_frames: PackedVector2Array = _capture.get_buffer(input_frames_needed)
 	if input_frames.is_empty():
 		return
 	var packet := PackedByteArray()
 	packet.resize(FRAME_BYTES)
 	var stride := float(mix_rate) / float(SAMPLE_RATE)
+	var has_voice := false
 	for i in FRAME_SAMPLES:
 		var source_index := clampi(roundi(float(i) * stride), 0, input_frames.size() - 1)
 		var sample := (input_frames[source_index].x + input_frames[source_index].y) * 0.5
 		if absf(sample) < SILENCE_GATE:
 			sample = 0.0
+		else:
+			has_voice = true
 		packet.encode_s16(i * 2, clampi(roundi(sample * 30000.0), -32768, 32767))
-	Network.send_voice_packet(packet)
+	# Voice activity detection avoids spending relay bandwidth on silence.
+	if has_voice:
+		Network.send_voice_packet(packet)
 
 
 func _on_voice_packet(peer_id: int, packet: PackedByteArray) -> void:
@@ -123,7 +135,7 @@ func _on_voice_packet(peer_id: int, packet: PackedByteArray) -> void:
 	if not _outputs.has(peer_id) or not is_instance_valid(_outputs[peer_id]["player"]):
 		var stream := AudioStreamGenerator.new()
 		stream.mix_rate = SAMPLE_RATE
-		stream.buffer_length = 0.25
+		stream.buffer_length = 0.15
 		var player := AudioStreamPlayer.new()
 		player.name = "RemoteVoice_%d" % peer_id
 		player.bus = "VoiceOutput"
