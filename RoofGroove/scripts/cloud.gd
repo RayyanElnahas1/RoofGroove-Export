@@ -19,6 +19,8 @@ const UNBAN_CHECK_EVERY: = 20.0
 const SAVE_FILE: = "user://cloud.cfg"
 const FORM: = ["Content-Type: application/x-www-form-urlencoded"]
 const JSON_H: = ["Content-Type: application/json"]
+# Server that swaps the Google code for an id_token (used only when the Desktop secret is not in firebase_config.gd).
+const GOOGLE_EXCHANGE_URL: = "https://roofgroove-discord-auth.vercel.app/api/googleLogin"
 const DISCORD_FORM: = ["Content-Type: application/x-www-form-urlencoded", "User-Agent: DiscordBot (https://roofgroove-discord-auth.vercel.app, 1.0)"]
 const DISCORD_JSON: = ["Content-Type: application/json", "User-Agent: DiscordBot (https://roofgroove-discord-auth.vercel.app, 1.0)"]
 const SYNC_EVERY: = 60.0
@@ -118,7 +120,7 @@ func sign_out() -> void :
 
 
 func google_loopback_ready() -> bool:
-	return _real(Cfg.GOOGLE_DESKTOP_CLIENT_ID) and (_real(Cfg.GOOGLE_DESKTOP_CLIENT_SECRET) or _real(Cfg.GOOGLE_EXCHANGE_URL))
+	return _real(Cfg.GOOGLE_DESKTOP_CLIENT_ID) and (_real(Cfg.GOOGLE_DESKTOP_CLIENT_SECRET) or _real(GOOGLE_EXCHANGE_URL))
 
 
 func discord_ready() -> bool:
@@ -456,7 +458,7 @@ func _login_google_loopback() -> void :
 			"code": str(params["code"]), "code_verifier": verifier, "redirect_uri": redirect, "grant_type": "authorization_code"}))
 	else:
 		# The secret stays on the server: it swaps the code for an id_token for us.
-		t = await _http(HTTPClient.METHOD_POST, Cfg.GOOGLE_EXCHANGE_URL, JSON_H, JSON.stringify({
+		t = await _http(HTTPClient.METHOD_POST, GOOGLE_EXCHANGE_URL, JSON_H, JSON.stringify({
 			"code": str(params["code"]), "code_verifier": verifier, "redirect_uri": redirect}))
 	if not t["ok"] or not (t["data"] is Dictionary):
 		login_failed.emit("Google: " + _error_text(t))
@@ -505,7 +507,10 @@ func _login_discord() -> void :
 	var f: Dictionary = await _http(HTTPClient.METHOD_POST, Cfg.DISCORD_LOGIN_URL, DISCORD_JSON, 
 		JSON.stringify({"access_token": str((t["data"] as Dictionary)["access_token"])}))
 	if not f["ok"] or not (f["data"] is Dictionary) or str((f["data"] as Dictionary).get("token", "")) == "":
-		login_failed.emit("Discord login server: " + _error_text(f))
+		if int(f["code"]) == 404:
+			login_failed.emit("Discord login server not found (404). Deploy vercel_discord_auth again and check DISCORD_LOGIN_URL in firebase_config.gd")
+		else:
+			login_failed.emit("Discord login server: " + _error_text(f))
 		return
 	var fd: Dictionary = f["data"]
 	await _firebase_custom_sign_in(
@@ -908,7 +913,11 @@ func _http(method: int, url: String, headers: Array, body: String = "") -> Dicti
 	req.queue_free()
 	var code: = int(res[1])
 	var text: = (res[3] as PackedByteArray).get_string_from_utf8()
-	var parsed: Variant = JSON.parse_string(text)
+	var parsed: Variant = null
+	var trimmed: = text.strip_edges()
+	# Only parse real JSON (a web error page like Vercel's 404 is plain text/HTML).
+	if trimmed.begins_with("{") or trimmed.begins_with("["):
+		parsed = JSON.parse_string(trimmed)
 	return {
 		"ok": int(res[0]) == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300, 
 		"code": code, 

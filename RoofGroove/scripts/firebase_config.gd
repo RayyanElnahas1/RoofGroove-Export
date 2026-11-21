@@ -15,7 +15,6 @@ const GOOGLE_DESKTOP_CLIENT_SECRET: = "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"
 # ---- Discord sign in ----------------------------------------------------------------------------
 # discord.com/developers/applications > your app > OAuth2: copy the Client ID, turn on "Public Client",
 # and add these Redirects:  http://127.0.0.1:53682/callback  ..53683  ..53684  ..53685
-# DISCORD_LOGIN_URL is the URL of the Firebase function in firebase_functions/ (see README_AR.md).
+# DISCORD_LOGIN_URL is the URL of the Vercel function in vercel_discord_auth/ (see its README_AR.md).
 const DISCORD_CLIENT_ID: = "1572027686455349371"
-const DISCORD_LOGIN_URL: = "https://roofgroove-discord-auth.vercel.app/api/discordLogin"
 const DISCORD_LOGIN_URL: = "https://roofgroove-discord-auth.vercel.app/api/discordLogin"

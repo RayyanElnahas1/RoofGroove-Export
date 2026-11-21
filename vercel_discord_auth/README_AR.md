@@ -50,3 +50,21 @@ http://127.0.0.1:53685/callback
 - لا حاجة لتفعيل Billing على Firebase لتسجيل الدخول المخصص؛ Firebase Auth يستقبل الرمز المخصص الصادر من الخادم.
 - أول تسجيل دخول قد يرجع خطأ صلاحية توقيع. راجع رسالة الخطأ في سجلات Vercel وتأكد أن مفتاح الخدمة يعود لمشروع `roof-groove` وأن Firebase Authentication مفعّل.
 - لا تضع ملف المفتاح أو قيمته في `vercel_discord_auth`، أو داخل ZIP بعد إدخالها، أو في GitHub.
+
+## تسجيل Google عن طريق نفس السيرفر (اختياري)
+
+الملف `api/googleLogin.js` بيبدّل كود Google بـ id_token على السيرفر، فالسر مبيبقاش داخل اللعبة. أضف في Vercel > Environment Variables:
+
+- `GOOGLE_DESKTOP_CLIENT_ID`
+- `GOOGLE_DESKTOP_CLIENT_SECRET`
+
+وحط نفس الـ Client ID في `GOOGLE_DESKTOP_CLIENT_ID` داخل `RoofGroove/scripts/firebase_config.gd` (اترك السر هناك `PUT_...`). بعدين `vercel --prod`.
+
+## لو Discord لسه فيه مشكلة
+
+الرسالة في اللعبة دلوقتي بتقول السبب. الشائع:
+
+- `invalid_client` ← فعّل **Public Client** في Discord Developer Portal > OAuth2.
+- رسالة فيها `redirect` ← ضيف الأربع روابط `http://127.0.0.1:5368x/callback` في Redirects.
+- `server setup problem` ← `FIREBASE_SERVICE_ACCOUNT` ناقص أو لمشروع غير `roof-groove`.
+- `another Discord application` ← `DISCORD_CLIENT_ID` على Vercel غلط.
