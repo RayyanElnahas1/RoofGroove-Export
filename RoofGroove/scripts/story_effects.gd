@@ -14,6 +14,8 @@ const DEFS: = {
 
 
 static var active: Dictionary = {}
+## Effects switched on by cheat codes: they stay on until the code is entered again (or CLEAR).
+static var perma: Dictionary = {}
 
 
 static func apply(kind: String) -> void :
@@ -36,6 +38,9 @@ static func _mult(key: String) -> float:
 	var m: = 1.0
 	for k in active:
 		m *= float(DEFS[k].get(key, 1.0))
+	for k in perma:
+		if bool(perma[k]) and DEFS.has(k):
+			m *= float(DEFS[k].get(key, 1.0))
 	return m
 
 

@@ -5,6 +5,55 @@ extends RefCounted
 const UI: = preload("res://scripts/ui_kit.gd")
 const COLORS: = {"VIP": Color("#ffd447"), "DEV": Color("#48d6c2")}
 const ALT_COLORS: = {"VIP": Color("#fff3b0"), "DEV": Color("#b388ff")}
+const DEFAULT_FRAME: = Color("#d9e7ff")
+const LETTER_COLORS: Array[Color] = [
+	Color("#ffffff"), Color("#14141f"), Color("#ffd447"), Color("#7de8ff"), Color("#ff8fc8"), Color("#8dff9c"),
+]
+const SHAPE_COUNT: = 3  # 0 rounded square, 1 circle, 2 sharp square
+
+
+## Reads shape / frame / letter colour from a profile dictionary (friends, player cards ...).
+static func extras_of(profile: Dictionary) -> Dictionary:
+	return {
+		"shape": int(profile.get("shape", 0)),
+		"frame": int(profile.get("frame", 0)),
+		"letter_color": int(profile.get("letter_color", 0)),
+	}
+
+
+## The signed-in player's own look.
+static func own_extras() -> Dictionary:
+	return {
+		"shape": FriendsSystem.profile_shape,
+		"frame": FriendsSystem.profile_frame,
+		"letter_color": FriendsSystem.profile_letter_color,
+	}
+
+
+static func frame_color(index: int) -> Color:
+	if index <= 0:
+		return DEFAULT_FRAME
+	var colors: Array[Color] = FriendsSystem.PROFILE_COLORS
+	return colors[clampi(index - 1, 0, colors.size() - 1)]
+
+
+static func letter_color(index: int) -> Color:
+	return LETTER_COLORS[clampi(index, 0, LETTER_COLORS.size() - 1)]
+
+
+## Sets corner radius (shape) and frame colour. VIP / DEV badges keep their own gold / teal frame.
+static func apply_look(style: StyleBoxFlat, px: float, badge: String, extras: Dictionary = {}) -> void :
+	var shape: int = clampi(int(extras.get("shape", 0)), 0, SHAPE_COUNT - 1)
+	match shape:
+		1:
+			style.set_corner_radius_all(int(px * 0.5))
+		2:
+			style.set_corner_radius_all(0)
+		_:
+			style.set_corner_radius_all(maxi(6, int(px * 0.14)))
+	if not COLORS.has(badge):
+		style.border_color = frame_color(int(extras.get("frame", 0)))
+	decorate_style(style, badge)
 
 
 static func is_special(badge: String) -> bool:
@@ -48,7 +97,7 @@ static func _start_glow(node: Control, style: StyleBoxFlat, badge: String) -> vo
 
 
 ## Builds a square avatar (letter on a coloured tile). Mouse input passes through to the parent.
-static func build(letter: String, color_index: int, px: float, badge: String = "") -> Control:
+static func build(letter: String, color_index: int, px: float, badge: String = "", extras: Dictionary = {}) -> Control:
 	var root: = Control.new()
 	root.custom_minimum_size = Vector2(px, px)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -59,15 +108,14 @@ static func build(letter: String, color_index: int, px: float, badge: String = "
 	var style: = StyleBoxFlat.new()
 	var colors: Array[Color] = FriendsSystem.PROFILE_COLORS
 	style.bg_color = colors[clampi(color_index, 0, colors.size() - 1)]
-	style.border_color = Color("#d9e7ff")
+	style.border_color = DEFAULT_FRAME
 	style.set_border_width_all(2)
-	style.set_corner_radius_all(8)
-	decorate_style(style, badge)
+	apply_look(style, px, badge, extras)
 	panel.add_theme_stylebox_override("panel", style)
 	var holder: = CenterContainer.new()
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(holder)
-	var letter_label: = UI.label(letter.to_upper(), maxi(14, int(px * 0.5)))
+	var letter_label: = UI.label(letter.to_upper(), maxi(14, int(px * 0.5)), letter_color(int(extras.get("letter_color", 0))))
 	letter_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(letter_label)
 	if COLORS.has(badge):

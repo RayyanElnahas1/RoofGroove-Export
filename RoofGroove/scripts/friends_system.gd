@@ -15,6 +15,8 @@ signal invite_received(from_name: String, code: String)
 const FRIENDS_FILE: = "user://friends.cfg"
 const MIN_PUBLIC_ID: = 10000
 const MAX_FRIENDS: = 50
+const BIO_MAX: = 40
+const VALID_BADGES: Array[String] = ["VIP", "DEV"]
 const INVITE_POLL_SECONDS: = 8.0
 const INVITE_MAX_AGE: = 120.0
 const UI: = preload("res://scripts/ui_kit.gd")
@@ -36,6 +38,14 @@ var profile_letter: String = "A"
 var profile_color: int = 0
 var member_since: int = 0
 var profile_badge: String = ""
+## Badges the player owns (given from Firebase: players/{uid}.badge = "VIP" or "VIP,DEV").
+var owned_badges: Array[String] = []
+## "" = show the first badge, "NONE" = show no badge, or one of the owned badges.
+var badge_choice: String = ""
+var profile_shape: int = 0
+var profile_frame: int = 0
+var profile_letter_color: int = 0
+var profile_bio: String = ""
 var _badge_initialized: = false
 var _registering: = false
 var _refreshing_social: = false
@@ -165,6 +175,26 @@ func remove_friend(friend_id: String) -> bool:
 	return true
 
 
+## "VIP", "DEV" or "VIP,DEV" (also accepts + or spaces) -> list of valid badges, without repeats.
+static func parse_badges(raw: String) -> Array[String]:
+	var out: Array[String] = []
+	var cleaned: String = raw.to_upper().replace("+", ",").replace(";", ",").replace(" ", ",")
+	for part in cleaned.split(",", false):
+		var b: String = part.strip_edges()
+		if VALID_BADGES.has(b) and not out.has(b):
+			out.append(b)
+	return out
+
+
+## Which badge to show: the player's choice, "NONE" hides it, otherwise the first one owned.
+static func pick_badge(owned: Array, choice: String) -> String:
+	if owned.is_empty() or choice == "NONE":
+		return ""
+	if choice != "" and owned.has(choice):
+		return choice
+	return str(owned[0])
+
+
 func get_friend_stats(friend_id: String) -> Dictionary:
 	return friends[friend_id].duplicate() if friends.has(friend_id) else {}
 
@@ -198,24 +228,41 @@ func apply_cloud_profile(fields: Dictionary) -> void:
 		member_since = remote_created
 	elif member_since <= 0:
 		member_since = int(Time.get_unix_time_from_system())
-	var next_badge: String = str(_field(fields, "badge", "")).to_upper()
-	if next_badge not in ["VIP", "DEV"]:
-		next_badge = ""
-	if next_badge != profile_badge and next_badge != "":
-		inbox_events.push_front({"text": "You received the %s badge" % next_badge, "time": int(Time.get_unix_time_from_system())})
-		inbox_events = inbox_events.slice(0, 30)
-	profile_badge = next_badge
+	profile_shape = clampi(int(_field(fields, "profile_shape", profile_shape)), 0, 2)
+	profile_frame = clampi(int(_field(fields, "profile_frame", profile_frame)), 0, 8)
+	profile_letter_color = clampi(int(_field(fields, "profile_letter_color", profile_letter_color)), 0, 5)
+	profile_bio = str(_field(fields, "profile_bio", profile_bio)).strip_edges().left(BIO_MAX)
+	var next_owned: Array[String] = parse_badges(str(_field(fields, "badge", "")))
+	for b in next_owned:
+		if not owned_badges.has(b) and _badge_initialized:
+			inbox_events.push_front({"text": "You received the %s badge" % b, "time": int(Time.get_unix_time_from_system())})
+			inbox_events = inbox_events.slice(0, 30)
+	owned_badges = next_owned
+	badge_choice = str(_field(fields, "badge_shown", badge_choice)).strip_edges().to_upper()
+	profile_badge = pick_badge(owned_badges, badge_choice)
 	_badge_initialized = true
 	_save()
 	profile_updated.emit()
 
 
-func save_profile(letter: String, color_index: int) -> Dictionary:
+func save_profile(letter: String, color_index: int, extra: Dictionary = {}) -> Dictionary:
 	letter = letter.strip_edges().to_upper()
 	if letter.length() != 1 or letter < "A" or letter > "Z":
 		return _result(false, "Choose a letter from A to Z")
 	profile_letter = letter
 	profile_color = clampi(color_index, 0, 7)
+	if extra.has("shape"):
+		profile_shape = clampi(int(extra["shape"]), 0, 2)
+	if extra.has("frame"):
+		profile_frame = clampi(int(extra["frame"]), 0, 8)
+	if extra.has("letter_color"):
+		profile_letter_color = clampi(int(extra["letter_color"]), 0, 5)
+	if extra.has("bio"):
+		profile_bio = str(extra["bio"]).strip_edges().strip_escapes().replace("\n", " ").left(BIO_MAX)
+	if extra.has("badge_choice"):
+		var choice: String = str(extra["badge_choice"]).strip_edges().to_upper()
+		badge_choice = choice if (choice == "" or choice == "NONE" or owned_badges.has(choice)) else ""
+		profile_badge = pick_badge(owned_badges, badge_choice)
 	_save()
 	var c: Node = Network.cloud
 	if c == null or not c.is_signed_in():
@@ -223,6 +270,11 @@ func save_profile(letter: String, color_index: int) -> Dictionary:
 	var r: Dictionary = await c.update_profile({
 		"profile_letter": {"stringValue": profile_letter},
 		"profile_color": {"integerValue": str(profile_color)},
+		"profile_shape": {"integerValue": str(profile_shape)},
+		"profile_frame": {"integerValue": str(profile_frame)},
+		"profile_letter_color": {"integerValue": str(profile_letter_color)},
+		"profile_bio": {"stringValue": profile_bio},
+		"badge_shown": {"stringValue": badge_choice},
 		"search_name": {"stringValue": Network.player_name.strip_edges().to_lower()},
 	})
 	if not r.get("ok", false):
@@ -402,10 +454,16 @@ func _parse_requests(docs: Array, incoming: bool) -> Array:
 
 func _profile_from_fields(uid: String, f: Dictionary) -> Dictionary:
 	var last_seen: int = int(_field(f, "last_seen", 0))
-	var badge: String = str(_field(f, "badge", "")).to_upper()
-	if badge not in ["VIP", "DEV"]:
-		badge = ""
+	var owned: Array[String] = parse_badges(str(_field(f, "badge", "")))
+	var choice: String = str(_field(f, "badge_shown", "")).strip_edges().to_upper()
+	var badge: String = pick_badge(owned, choice)
 	return {
+		"badges": owned,
+		"badge_choice": choice,
+		"shape": clampi(int(_field(f, "profile_shape", 0)), 0, 2),
+		"frame": clampi(int(_field(f, "profile_frame", 0)), 0, 8),
+		"letter_color": clampi(int(_field(f, "profile_letter_color", 0)), 0, 5),
+		"bio": str(_field(f, "profile_bio", "")).strip_edges().left(BIO_MAX),
 		"uid": uid,
 		"name": str(_field(f, "name", "Player")),
 		"player_id": str(_field(f, "player_id", "")),
@@ -614,6 +672,12 @@ func _load() -> void :
 	profile_color = clampi(int(cfg.get_value("profile", "color", 0)), 0, 7)
 	member_since = int(cfg.get_value("profile", "member_since", 0))
 	profile_badge = str(cfg.get_value("profile", "badge", ""))
+	owned_badges = parse_badges(str(cfg.get_value("profile", "owned_badges", profile_badge)))
+	badge_choice = str(cfg.get_value("profile", "badge_choice", ""))
+	profile_shape = clampi(int(cfg.get_value("profile", "shape", 0)), 0, 2)
+	profile_frame = clampi(int(cfg.get_value("profile", "frame", 0)), 0, 8)
+	profile_letter_color = clampi(int(cfg.get_value("profile", "letter_color", 0)), 0, 5)
+	profile_bio = str(cfg.get_value("profile", "bio", "")).left(BIO_MAX)
 	_badge_initialized = bool(cfg.get_value("profile", "badge_initialized", false))
 	inbox_events = Array(cfg.get_value("profile", "inbox", []))
 	seen_request_events = Array(cfg.get_value("profile", "seen_request_events", []))
@@ -632,6 +696,12 @@ func _save() -> void :
 	cfg.set_value("profile", "color", profile_color)
 	cfg.set_value("profile", "member_since", member_since)
 	cfg.set_value("profile", "badge", profile_badge)
+	cfg.set_value("profile", "owned_badges", ",".join(PackedStringArray(owned_badges)))
+	cfg.set_value("profile", "badge_choice", badge_choice)
+	cfg.set_value("profile", "shape", profile_shape)
+	cfg.set_value("profile", "frame", profile_frame)
+	cfg.set_value("profile", "letter_color", profile_letter_color)
+	cfg.set_value("profile", "bio", profile_bio)
 	cfg.set_value("profile", "badge_initialized", _badge_initialized)
 	cfg.set_value("profile", "inbox", inbox_events)
 	cfg.set_value("profile", "seen_request_events", seen_request_events)

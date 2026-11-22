@@ -131,6 +131,9 @@ func _check_player() -> void :
 func _hit_player(p: Node2D) -> void :
 	if StoryCheats.god:
 		return
+	if not shield_ready and StoryCheats.shield_charges > 0:
+		StoryCheats.shield_charges -= 1
+		shield_ready = true
 	if shield_ready:
 		shield_ready = false
 		GameAudio.play_sfx("power_up")

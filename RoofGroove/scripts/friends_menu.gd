@@ -213,8 +213,8 @@ func _make_card() -> PanelContainer:
 	return panel
 
 
-func _make_avatar(letter: String, color_index: int, px: float, badge: String = "") -> Control:
-	return AvatarFx.build(letter, color_index, px, badge)
+func _make_avatar(letter: String, color_index: int, px: float, badge: String = "", extras: Dictionary = {}) -> Control:
+	return AvatarFx.build(letter, color_index, px, badge, extras)
 
 
 func _make_text_block(title: String, badge: String, line: String, online: bool, show_dot: bool) -> VBoxContainer:
@@ -332,7 +332,7 @@ func _friend_card(person: Dictionary, fid: String) -> Control:
 	row.add_theme_constant_override("separation", 12)
 	card.add_child(row)
 	var player_name: = str(person.get("name", "Player"))
-	row.add_child(_make_avatar(str(person.get("letter", _letter_for(player_name))), int(person.get("color", _color_for(player_name))), 52.0, str(person.get("badge", ""))))
+	row.add_child(_make_avatar(str(person.get("letter", _letter_for(player_name))), int(person.get("color", _color_for(player_name))), 52.0, str(person.get("badge", "")), AvatarFx.extras_of(person)))
 	var online: bool = bool(person.get("online", false))
 	var line: = "#%s" % str(person.get("player_id", fid))
 	if online:
@@ -395,7 +395,7 @@ func _render_search_results() -> void :
 		row.add_theme_constant_override("separation", 12)
 		card.add_child(row)
 		var player_name: = str(person.get("name", "Player"))
-		row.add_child(_make_avatar(str(person.get("letter", "A")), int(person.get("color", 0)), 48.0, str(person.get("badge", ""))))
+		row.add_child(_make_avatar(str(person.get("letter", "A")), int(person.get("color", 0)), 48.0, str(person.get("badge", "")), AvatarFx.extras_of(person)))
 		var online: bool = bool(person.get("online", false))
 		var line: = "#%s" % str(person.get("player_id", ""))
 		if online:

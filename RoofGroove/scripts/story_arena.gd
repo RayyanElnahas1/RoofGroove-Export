@@ -24,6 +24,9 @@ const BOSS_DODGE_CHANCE: = 0.5
 enum Phase{INTRO, MINIONS, BOSS_INTRO, BOSS, WON, LOST}
 
 var theme_name: = "ground"
+## 1 = first arena. Higher levels bring more minions and a boss with more health.
+var level: = 1
+var _boss_max: = BOSS_MAX
 
 var _g: = 900.0
 var _jump: = -330.0
@@ -221,6 +224,9 @@ func start() -> void :
 		_jump = -330.0
 		_speed = 110.0
 		_m_total = 6
+	var extra: = clampi(level - 1, 0, 8)
+	_m_total = mini(_m_total + extra, 14)
+	_boss_max = BOSS_MAX + 6.0 * float(mini(extra, 5))
 	_px = 120.0
 	_py = GY
 	_pvy = 0.0
@@ -243,7 +249,7 @@ func start() -> void :
 	_by = GY
 	_bvx = 0.0
 	_bvy = 0.0
-	_bhp = BOSS_MAX
+	_bhp = _boss_max
 	_b_hop_cd = 1.5
 	_b_atk_cd = 1.0
 	_b_dodge_cd = 0.0
@@ -268,9 +274,9 @@ func _set_phase(p: Phase) -> void :
 			_p_hp = minf(PLAYER_MAX, _p_hp + 35.0)
 			_boss_on = true
 			_bx = W + 40.0
-			_bhp = BOSS_MAX
+			_bhp = _boss_max
 			GameAudio.play_sfx("power_up")
-			var boss_name: = _s("ALIEN KING", "ملك الفضائيين", "ROI ALIEN") if theme_name == "space" else _s("THE BEAST", "الوحش", "LA BÊTE")
+			var boss_name: = _boss_title()
 			_banner.text = _s("%s APPEARS!\nYou found a BLASTER: 12 bullets!", "%s ظهر!\nلقيت مسدس: 12 طلقة!", "%s APPARAÎT !\nTu as trouvé un BLASTER : 12 balles !") % boss_name
 		Phase.BOSS:
 			_banner.text = ""
@@ -561,7 +567,7 @@ func _boss_step(dt: float) -> void :
 func _update_hud() -> void :
 	_lbl_p.text = str(Network.player_name)
 	if _boss_on:
-		_lbl_b.text = _s("ALIEN KING", "ملك الفضائيين", "ROI ALIEN") if theme_name == "space" else _s("THE BEAST", "الوحش", "LA BÊTE")
+		_lbl_b.text = _boss_title()
 	else:
 		_lbl_b.text = ""
 	if _p_gun:
@@ -571,6 +577,11 @@ func _update_hud() -> void :
 			_lbl_ammo.text = _s("OUT OF AMMO - PUNCH!", "الطلقات خلصت - اضرب بإيدك!", "PLUS DE BALLES - FRAPPE !")
 	else:
 		_lbl_ammo.text = ""
+
+
+func _boss_title() -> String:
+	var base: = _s("ALIEN KING", "ملك الفضائيين", "ROI ALIEN") if theme_name == "space" else _s("THE BEAST", "الوحش", "LA BÊTE")
+	return base if level <= 1 else "%s  Lv.%d" % [base, level]
 
 
 func _spawn_sparks(x: float, y: float, col: Color, n: int = 8) -> void :
@@ -660,7 +671,7 @@ func _on_view_draw() -> void :
 
 	_draw_bar(v, Rect2(10, 24, 150, 8), _p_hp / PLAYER_MAX, Color(0.3, 0.9, 0.4))
 	if _boss_on:
-		_draw_bar(v, Rect2(W - 160, 24, 150, 8), _bhp / BOSS_MAX, Color(0.95, 0.3, 0.3))
+		_draw_bar(v, Rect2(W - 160, 24, 150, 8), _bhp / _boss_max, Color(0.95, 0.3, 0.3))
 	if _p_gun:
 		for i in AMMO_MAX:
 			var c: = Color(1.0, 0.85, 0.3) if i < _p_ammo else Color(0.3, 0.3, 0.3)

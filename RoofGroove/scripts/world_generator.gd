@@ -31,10 +31,11 @@ const StoryArena: = preload("res://scripts/story_arena.gd")
 const STORY_ORB_CHANCE: = 0.3
 
 
-const ARENAS: = [
-	{"id": "arena_ground", "cp": 500, "theme": "ground", "tokens": 25}, 
-	{"id": "arena_space", "cp": 850, "theme": "space", "tokens": 40}, 
-]
+# Boss arenas: one every ARENA_EVERY checkpoints (change it to 100 for more, 200 for fewer).
+# Each one is a bit harder than the last, and they alternate between the ground and space arena.
+const ARENA_FIRST: = 150
+const ARENA_EVERY: = 150
+const ARENA_WINDOW: = 40  # an arena only opens within this many checkpoints after its checkpoint
 const StoryAlly: = preload("res://scripts/story_ally.gd")
 const StoryTip: = preload("res://scripts/story_tip.gd")
 const StoryPickup: = preload("res://scripts/story_pickup.gd")
@@ -754,13 +755,25 @@ func _story_arena_tick(delta: float) -> void :
 	if _arena_t < 1.0:
 		return
 	_arena_t = 0.0
-	for a in ARENAS:
-		if _cp >= int(a["cp"]) and not StoryState.has_seen(str(a["id"])):
-			# The player left this arena on purpose: ask again only at the next checkpoint.
-			if int(_arena_dismissed.get(str(a["id"]), -1)) == _cp:
+	for a in _arenas():
+		var start_cp: int = int(a["cp"])
+		if _cp >= start_cp and _cp < start_cp + ARENA_WINDOW and not StoryState.has_seen(str(a["id"])):
+			# The player left this arena on purpose: do not ask again until the game restarts.
+			if _arena_dismissed.has(str(a["id"])):
 				continue
 			_open_arena(a)
 			return
+
+
+func _arenas() -> Array:
+	var list: Array = []
+	var cp: int = ARENA_FIRST
+	var n: int = 1
+	while cp < StoryData.FINAL_CP:
+		list.append({"id": "arena_%d" % n, "cp": cp, "theme": "ground" if n % 2 == 1 else "space", "tokens": 20 + 5 * n, "level": n})
+		cp += ARENA_EVERY
+		n += 1
+	return list
 
 
 func _open_arena(a: Dictionary) -> void :
@@ -769,6 +782,7 @@ func _open_arena(a: Dictionary) -> void :
 	get_tree().paused = true
 	var arena: = StoryArena.new()
 	arena.theme_name = str(a["theme"])
+	arena.level = int(a.get("level", 1))
 	add_child(arena)
 	arena.finished.connect(_on_arena_done.bind(a, arena))
 	arena.start()
@@ -780,7 +794,7 @@ func _on_arena_done(won: bool, a: Dictionary, arena: Node) -> void :
 	_dialog_open = false
 	_arena_open = false
 	if not won:
-		_arena_dismissed[str(a["id"])] = _cp
+		_arena_dismissed[str(a["id"])] = true
 	if won:
 		StoryState.mark_seen(str(a["id"]))
 		Economy.add_tokens(int(a["tokens"]))

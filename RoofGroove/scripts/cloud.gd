@@ -664,14 +664,15 @@ func fetch_cheat_codes() -> Dictionary:
 		return {"ok": false, "codes": {}}
 	var f: Dictionary = r["data"].get("fields", {})
 	var codes: = {}
-	if bool(_fv(f, "enabled", true)):
+	var cheats_enabled: bool = bool(_fv(f, "enabled", true))
+	if cheats_enabled:
 		for k in f:
 			if str(k) == "enabled":
 				continue
 			var v: Variant = _fv(f, str(k), null)
 			if v is String and str(v).strip_edges() != "":
 				codes[str(k).to_upper()] = str(v).strip_edges().to_lower()
-	return {"ok": true, "codes": codes}
+	return {"ok": true, "codes": codes, "enabled": cheats_enabled}
 
 
 func _str_array(f: Dictionary, key: String) -> Array:

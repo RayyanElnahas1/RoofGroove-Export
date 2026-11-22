@@ -134,6 +134,10 @@ func _set_bar_visible(v: bool) -> void :
 
 
 func _on_any_node_added(node: Node) -> void :
+	if node is BaseButton and not node.has_meta("click_sfx"):
+		node.set_meta("click_sfx", true)
+		var toggle: bool = node is CheckBox or node is CheckButton
+		(node as BaseButton).pressed.connect(func() -> void: GameAudio.play_sfx("ui_toggle" if toggle else "ui_click"))
 	if node is BaseButton and not (node is CheckBox or node is CheckButton or node is OptionButton or node is MenuButton):
 		Fx.attach_button_fx(node as BaseButton)
 
@@ -150,13 +154,13 @@ func _refresh() -> void :
 	_gems_label.text = "%s %d" % [tr("GEMS"), Economy.gem_balance()]
 	var badge: String = str(FriendsSystem.profile_badge).to_upper()
 	_name_label.add_theme_color_override("font_color", AvatarFx.badge_color(badge) if AvatarFx.is_special(badge) else Color.WHITE)
-	var key: = "%s|%d|%s" % [FriendsSystem.profile_letter, FriendsSystem.profile_color, badge]
+	var key: = "%s|%d|%s|%d|%d|%d" % [FriendsSystem.profile_letter, FriendsSystem.profile_color, badge, FriendsSystem.profile_shape, FriendsSystem.profile_frame, FriendsSystem.profile_letter_color]
 	if key != _avatar_key:
 		_avatar_key = key
 		for old in _avatar_slot.get_children():
 			_avatar_slot.remove_child(old)
 			old.queue_free()
-		var avatar: = AvatarFx.build(FriendsSystem.profile_letter, FriendsSystem.profile_color, 56.0, badge)
+		var avatar: = AvatarFx.build(FriendsSystem.profile_letter, FriendsSystem.profile_color, 56.0, badge, AvatarFx.own_extras())
 		_avatar_slot.add_child(avatar)
 		avatar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 

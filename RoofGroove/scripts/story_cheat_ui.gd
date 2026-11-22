@@ -10,7 +10,10 @@ static func open(parent: Node) -> void :
 	if net != null and net.get("cloud") != null and net.cloud.has_method("fetch_cheat_codes"):
 		var r: Dictionary = await net.cloud.fetch_cheat_codes()
 		if bool(r.get("ok", false)):
-			Cheats.set_codes(r["codes"])
+			if bool(r.get("enabled", true)):
+				Cheats.set_codes(r["codes"])
+			else:
+				Cheats.disable_all()
 	var dlg: = AcceptDialog.new()
 	dlg.title = parent.tr("ENTER CODE")
 	dlg.get_ok_button().text = parent.tr("OK")

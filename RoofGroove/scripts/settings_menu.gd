@@ -8,6 +8,7 @@ const MAIN_MENU: = "res://sence/main_menu.tscn"
 var _music_check: CheckBox
 var _music_slider: HSlider
 var _music_value: Label
+var _sfx_check: CheckBox
 var _notif_check: CheckBox
 var _motion_check: CheckBox
 var _auto_update_check: CheckBox
@@ -54,6 +55,8 @@ func _ready() -> void :
 	_music_value = UI.label("12%", 14, Color(1.0, 0.85, 0.4), 52.0)
 	music_volume_row.add_child(_music_value)
 	col.add_child(music_volume_row)
+	_sfx_check = _make_check("SOUND EFFECTS")
+	col.add_child(_sfx_check)
 	col.add_child(HSeparator.new())
 
 	col.add_child(UI.label("LANGUAGE", 16, Color(0.8, 0.8, 0.85)))
@@ -99,12 +102,14 @@ func _ready() -> void :
 	_music_check.set_pressed_no_signal(GameSettings.music_on)
 	_music_slider.set_value_no_signal(GameSettings.music_volume)
 	_music_value.text = "%d%%" % roundi(GameSettings.music_volume * 100.0)
+	_sfx_check.set_pressed_no_signal(GameSettings.sfx_on)
 	_notif_check.set_pressed_no_signal(GameSettings.notifications_on)
 	_motion_check.set_pressed_no_signal(GameSettings.motion_on)
 	_auto_update_check.set_pressed_no_signal(GameSettings.auto_update)
 
 	_music_check.toggled.connect(_on_music_toggled)
 	_music_slider.value_changed.connect(_on_music_volume_changed)
+	_sfx_check.toggled.connect(_on_sfx_toggled)
 	_notif_check.toggled.connect(_on_notif_toggled)
 	_motion_check.toggled.connect(_on_motion_toggled)
 	_auto_update_check.toggled.connect(_on_auto_update_toggled)
@@ -157,6 +162,13 @@ func _on_music_volume_changed(value: float) -> void:
 	GameSettings.music_volume = clampf(value, 0.0, 0.22)
 	_music_value.text = "%d%%" % roundi(GameSettings.music_volume * 100.0)
 	GameSettings.apply()
+
+
+func _on_sfx_toggled(on: bool) -> void :
+	GameSettings.sfx_on = on
+	GameSettings.apply()
+	if on:
+		GameAudio.play_sfx("success")
 
 
 func _on_notif_toggled(on: bool) -> void :

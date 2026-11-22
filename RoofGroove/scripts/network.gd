@@ -124,13 +124,31 @@ var _save_accum: = 0.0
 
 
 const RANKS: = [
-	{"min": 0, "name": "Rookie", "color": Color(0.7, 0.7, 0.7)}, 
-	{"min": 5, "name": "Bronze", "color": Color(0.8, 0.5, 0.2)}, 
-	{"min": 15, "name": "Silver", "color": Color(0.8, 0.85, 0.9)}, 
-	{"min": 30, "name": "Gold", "color": Color(1.0, 0.85, 0.2)}, 
-	{"min": 60, "name": "Platinum", "color": Color(0.5, 0.9, 0.95)}, 
-	{"min": 100, "name": "Diamond", "color": Color(0.45, 0.7, 1.0)}, 
-	{"min": 200, "name": "Legend", "color": Color(1.0, 0.4, 0.8)}, 
+	{"min": 0, "name": "Rookie", "color": Color(0.70, 0.70, 0.70)}, 
+	{"min": 3, "name": "Beginner", "color": Color(0.62, 0.78, 0.62)}, 
+	{"min": 5, "name": "Bronze", "color": Color(0.80, 0.50, 0.20)}, 
+	{"min": 10, "name": "Adept", "color": Color(0.86, 0.60, 0.30)}, 
+	{"min": 15, "name": "Silver", "color": Color(0.80, 0.85, 0.90)}, 
+	{"min": 22, "name": "Skilled", "color": Color(0.65, 0.88, 0.80)}, 
+	{"min": 30, "name": "Gold", "color": Color(1.00, 0.85, 0.20)}, 
+	{"min": 45, "name": "Veteran", "color": Color(1.00, 0.72, 0.25)}, 
+	{"min": 60, "name": "Platinum", "color": Color(0.50, 0.90, 0.95)}, 
+	{"min": 80, "name": "Elite", "color": Color(0.40, 0.85, 0.75)}, 
+	{"min": 100, "name": "Diamond", "color": Color(0.45, 0.70, 1.00)}, 
+	{"min": 130, "name": "Master", "color": Color(0.55, 0.60, 1.00)}, 
+	{"min": 160, "name": "Grandmaster", "color": Color(0.65, 0.50, 1.00)}, 
+	{"min": 200, "name": "Champion", "color": Color(0.80, 0.45, 1.00)}, 
+	{"min": 250, "name": "Hero", "color": Color(0.95, 0.45, 0.90)}, 
+	{"min": 300, "name": "Warlord", "color": Color(1.00, 0.40, 0.60)}, 
+	{"min": 380, "name": "Titan", "color": Color(1.00, 0.35, 0.35)}, 
+	{"min": 470, "name": "Mythic", "color": Color(1.00, 0.50, 0.25)}, 
+	{"min": 570, "name": "Immortal", "color": Color(1.00, 0.65, 0.20)}, 
+	{"min": 700, "name": "Legend", "color": Color(1.00, 0.40, 0.80)}, 
+	{"min": 850, "name": "Ascendant", "color": Color(1.00, 0.85, 0.45)}, 
+	{"min": 1000, "name": "Celestial", "color": Color(0.60, 0.95, 1.00)}, 
+	{"min": 1250, "name": "Cosmic", "color": Color(0.50, 0.55, 1.00)}, 
+	{"min": 1500, "name": "Eternal", "color": Color(0.85, 0.55, 1.00)}, 
+	{"min": 2000, "name": "Godlike", "color": Color(1.00, 0.95, 0.60)}, 
 ]
 
 var _connected: = false
