@@ -160,6 +160,9 @@ jobs:
           name: ${{ matrix.release_name }}
           path: ${{ env.PROJECT_DIR }}/build/${{ matrix.release_name }}-*
           if-no-files-found: error
+          # الملفات بتروح للـ Release في آخر الـ workflow، فمش محتاجين نحتفظ بيها أكتر من يوم (بيوفر مساحة الـ artifacts)
+          retention-days: 1
+          compression-level: 0
 
   ios:
     name: iOS (Xcode project)
@@ -218,6 +221,8 @@ jobs:
         with:
           name: RoofGroove-iOS-Release
           path: ${{ env.PROJECT_DIR }}/build/RoofGroove-iOS-Release-*.zip
+          retention-days: 1
+          compression-level: 0
 
   release:
     name: GitHub Release
